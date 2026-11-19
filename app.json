@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "be.farmprod.crew",
+    "name": "Farmprod",
     "slug": "Farmprod",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,7 +8,8 @@
     "scheme": "farmprod",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
+      "bundleIdentifier": "be.farmprod.crew",
       "config": {
         "googleMapsApiKey": "AIzaSyDJpwF3ajhQwPvu8nb-HAsZKrvWbjEqNrY"
       }
@@ -19,6 +20,10 @@
         "backgroundColor": "#ffffff"
       },
       "package": "be.farmprod.crew",
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
       "config": {
         "googleMaps": {
           "apiKey": "AIzaSyCk1WebaZXPmTNh2Qt2eh4jMs3PzWXLuU8"
@@ -30,7 +35,10 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Farm Prod uses your location to show where you are on street art tours."
+          "locationWhenInUsePermission": "Farm Prod uses your location to show where you are on street art tours.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false
         }
       ],
       "expo-font",
