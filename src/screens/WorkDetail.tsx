@@ -18,8 +18,8 @@
  *   HeaderBack is used instead and the content shows directly.
  * - Chip flight (hooks/useChipFlight.tsx): pressing a chip makes it fly to the subtitle of the Works list filtered on
  *   it (overlay at the bottom of the tree), then the screen closes.
- * - Previous / next (hooks/useWorkFilmstrip.tsx, components/WorkFilmstrip.tsx, lib/worksNav.ts): round chevron buttons
- *   on the header (hidden on the first / last work) or a horizontal swipe on the header show the neighbor works of the
+ * - Previous / next (hooks/useWorkFilmstrip.tsx, components/WorkFilmstrip.tsx, lib/worksNav.ts): white chevrons at
+ *   both ends of the title strip (hidden on the first / last work) or a horizontal swipe on the header show the neighbor works of the
  *   Works list (filter applied) without leaving the screen: the header shrinks into a filmstrip that slides, and the
  *   new thumbnail grows back into the header. The shown work is then local state (`shown`, null = the opening work of
  *   the params). The neighbors are prefetched (content + large image), the next list page is loaded near its end,
@@ -29,33 +29,31 @@
  * HEADER_HEIGHT is set as a style (336 px) because it is also the zoom transition target.
  */
 
-import { View, Text } from "react-native" // Layout and text
+import { Pressable, View, Text } from "react-native" // Layout, text, previous / next chevrons
 import type { HostInstance } from "react-native" // Native view ref type
 import { Image } from "expo-image" // Header image; prefetch of the neighbor works
 import { useLocalSearchParams, useNavigation } from "expo-router" // Route params; goBack
 import { GestureDetector } from "react-native-gesture-handler" // iOS swipe-back (screen), previous / next swipe (header)
 // Animated wrappers driven by the zoom / flight / filmstrip styles; scroll view ref; show / hide animations
-import Animated, { FadeIn, useAnimatedRef, ZoomIn, ZoomOut } from "react-native-reanimated"
+import Animated, { FadeIn, FadeOut, useAnimatedRef } from "react-native-reanimated"
 // Memoized callbacks and lists, shown work, list subscription, prefetch effects
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import MaterialIcons from "@react-native-vector-icons/material-icons" // Previous / next chevrons
-import colors from "tailwindcss/colors" // Chevron colors
 
 import useAPI, { prefetchAPI } from "@/src/hooks/useAPI" // Loads the work content; prefetches the neighbors
 import HeaderBack, { BackBar } from "@/src/layouts/HeaderBack" // Native header (no zoom) / in-screen bar (zoom)
 import RenderHtml from "@/src/components/app/RenderHtml" // Renders the Ghost content
 import Loading from "@/src/components/app/Loading" // Loading / error placeholder
 import ZoomImage from "@/src/components/app/ZoomImage" // Flying image overlay of the zoom
-import { TitleStrip } from "@/src/components/app/TitleStrip" // Title over the header image
+// Title over the header image; height and side space of its header size (previous / next chevrons)
+import { HEADER_HEIGHT as TITLE_STRIP_HEIGHT, HEADER_STRIP_SIDE, TitleStrip } from "@/src/components/app/TitleStrip"
 // Chips row; fallback items from the "City • Year" text
 import TagChips, { labelsToItems } from "@/src/components/app/TagChips"
 import Chip from "@/src/components/app/Chip" // Chip drawn by the chip flight overlay
 import useZoomTransition from "@/src/hooks/useZoomTransition" // Zoom transition state and styles
 import useChipFlight from "@/src/hooks/useChipFlight" // Chip flight state and styles
 import useWorkFilmstrip from "@/src/hooks/useWorkFilmstrip" // Previous / next transition
-import useThemeColors from "@/src/hooks/useThemeColors" // Chevron color by theme
 import WorkFilmstrip from "@/src/components/WorkFilmstrip" // Filmstrip drawn during previous / next
-import GlassButton from "@/src/components/app/GlassButton" // Previous / next round buttons
 // Works of the list, next page, card of the shown work (return zoom)
 import { getWorks, loadMoreWorks, revealWorkCard, subscribeWorks } from "@/src/lib/worksNav"
 import { shareLink } from "@/src/utils/share" // Native share sheet
@@ -73,10 +71,8 @@ const HEADER_HEIGHT = 336
 // Space between the header image and the city / year chips (also the zoom transition target of the chips)
 // Gap in px
 const CHIPS_GAP = 14
-// Previous / next buttons: above the title strip of the header (49 px high) with a 10 px margin
-const NAV_BUTTONS_BOTTOM = 59
-// Lets the press feedback of the previous / next buttons show before the header turns into the filmstrip (ms)
-const NAV_ACTION_DELAY = 90
+// Previous / next chevrons, white, in the side space of the title strip (px)
+const NAV_CHEVRON_SIZE = 32
 // Works kept around the shown one in the filmstrip (each side)
 const FILM_NEIGHBORS = 2
 // The next list page is loaded when the shown work is this close to the last loaded one
@@ -130,8 +126,6 @@ const WorkDetail = ({
    const params = useLocalSearchParams<WorkDetailParams>()
    // Used to close the screen
    const navigation = useNavigation()
-   // Icon color by theme
-   const { isDark } = useThemeColors()
 
    // Works of the Works list (filter applied), to find the previous / next ones
    const { works, hasMore } = useSyncExternalStore(subscribeWorks, getWorks)
@@ -332,46 +326,46 @@ const WorkDetail = ({
                               />
                               {hasPrevious && (
                                  <Animated.View
-                                    entering={ZoomIn}
-                                    exiting={ZoomOut}
-                                    className="absolute left-3"
-                                    style={{ bottom: NAV_BUTTONS_BOTTOM }}
+                                    entering={FadeIn}
+                                    exiting={FadeOut}
+                                    className="absolute bottom-0 left-0"
+                                    style={{ width: HEADER_STRIP_SIDE, height: TITLE_STRIP_HEIGHT }}
                                  >
-                                    <GlassButton
-                                       className="flex items-center justify-center bg-white/60 dark:bg-black/50 w-10 h-10 rounded-full"
+                                    <Pressable
+                                       className="flex-1 items-center justify-center active:opacity-50"
                                        onPress={() => film.goTo(index - 1)}
-                                       actionDelay={NAV_ACTION_DELAY}
+                                       hitSlop={8}
                                        accessibilityRole="button"
                                        accessibilityLabel="Previous work"
                                     >
                                        <MaterialIcons
                                           name="chevron-left"
-                                          size={28}
-                                          color={isDark ? colors.white : colors.black}
+                                          size={NAV_CHEVRON_SIZE}
+                                          color="white"
                                        />
-                                    </GlassButton>
+                                    </Pressable>
                                  </Animated.View>
                               )}
                               {hasNext && (
                                  <Animated.View
-                                    entering={ZoomIn}
-                                    exiting={ZoomOut}
-                                    className="absolute right-3"
-                                    style={{ bottom: NAV_BUTTONS_BOTTOM }}
+                                    entering={FadeIn}
+                                    exiting={FadeOut}
+                                    className="absolute bottom-0 right-0"
+                                    style={{ width: HEADER_STRIP_SIDE, height: TITLE_STRIP_HEIGHT }}
                                  >
-                                    <GlassButton
-                                       className="flex items-center justify-center bg-white/60 dark:bg-black/50 w-10 h-10 rounded-full"
+                                    <Pressable
+                                       className="flex-1 items-center justify-center active:opacity-50"
                                        onPress={() => film.goTo(index + 1)}
-                                       actionDelay={NAV_ACTION_DELAY}
+                                       hitSlop={8}
                                        accessibilityRole="button"
                                        accessibilityLabel="Next work"
                                     >
                                        <MaterialIcons
                                           name="chevron-right"
-                                          size={28}
-                                          color={isDark ? colors.white : colors.black}
+                                          size={NAV_CHEVRON_SIZE}
+                                          color="white"
                                        />
-                                    </GlassButton>
+                                    </Pressable>
                                  </Animated.View>
                               )}
                            </Animated.View>

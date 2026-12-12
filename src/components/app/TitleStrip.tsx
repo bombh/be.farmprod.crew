@@ -17,11 +17,17 @@ import { StyleSheet, Text, View } from "react-native" // Static strip and text
 import Animated, { interpolate, useAnimatedStyle } from "react-native-reanimated"
 import type { SharedValue } from "react-native-reanimated" // Type of the zoom progress
 
-// In px (NativeWind rem = 14): card = p-2 / text-base, header = px-4 py-3 / text-2xl
+// Side space of the header strip, kept free for the previous / next chevrons of the work detail (px)
+export const HEADER_STRIP_SIDE = 44
+
+// In px (NativeWind rem = 14): card = p-2 / text-base, header = py-3 / text-2xl with room for the chevrons on the sides
 // Strip padding and text size per size variant
 const SIZES = {
    card: { strip: { paddingVertical: 7, paddingHorizontal: 7 }, text: { fontSize: 14, lineHeight: 21 } },
-   header: { strip: { paddingVertical: 10.5, paddingHorizontal: 14 }, text: { fontSize: 21, lineHeight: 28 } },
+   header: {
+      strip: { paddingVertical: 10.5, paddingHorizontal: HEADER_STRIP_SIDE },
+      text: { fontSize: 21, lineHeight: 28 },
+   },
 }
 
 // "card" | "header"
@@ -31,8 +37,8 @@ type TitleStripSize = keyof typeof SIZES
 const stripHeight = (size: TitleStripSize) => SIZES[size].strip.paddingVertical * 2 + SIZES[size].text.lineHeight
 // Strip height at card size
 const CARD_HEIGHT = stripHeight("card")
-// Strip height at header size
-const HEADER_HEIGHT = stripHeight("header")
+// Strip height at header size (also the height of the previous / next chevrons of the work detail)
+export const HEADER_HEIGHT = stripHeight("header")
 // Text scale of the card size relative to the header size (14 / 21)
 const CARD_SCALE = SIZES.card.text.fontSize / SIZES.header.text.fontSize
 
