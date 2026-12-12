@@ -8,11 +8,13 @@
  *   give [].
  * - filterWorks: no slug returns everything; a year or city slug keeps only the matching works; an unknown slug
  *   returns [].
+ * - toWorkView: title / excerpt without parentheses, custom_excerpt fallback, w300 / w1000 images, chips and their
+ *   "City • Year" text; no image gives undefined images.
  * Run with `npm test` (watch mode) or `npx jest --ci`.
  */
 
 /* global describe, it, expect */
-import { filterWorks, getWorkTags } from "@/src/utils/works" // Helpers under test
+import { filterWorks, getWorkTags, toWorkView } from "@/src/utils/works" // Helpers under test
 
 // Builds a Ghost tag fixture
 const tag = (name: string, slug: string) => ({ name, slug })
@@ -60,5 +62,33 @@ describe("filterWorks", () => {
       expect(filterWorks(posts, "2021").map((p) => p.id)).toEqual(["1"])
       expect(filterWorks(posts, "brussels-be").map((p) => p.id)).toEqual(["2"])
       expect(filterWorks(posts, "dakar-sn")).toEqual([])
+   })
+})
+
+describe("toWorkView", () => {
+   it("builds the displayed data of a work", () => {
+      const view = toWorkView({
+         id: "9",
+         title: "Wall (old)",
+         custom_excerpt: "Painted (2021)",
+         feature_image: "https://farmprod.be/content/images/2021/wall.jpg",
+         tags: posts[0].tags,
+      })
+      expect(view).toEqual({
+         id: "9",
+         title: "Wall old",
+         excerpt: "Painted 2021",
+         imgHeader: "https://farmprod.be/content/images/size/w1000/2021/wall.jpg",
+         imgThumb: "https://farmprod.be/content/images/size/w300/2021/wall.jpg",
+         chips: getWorkTags(posts[0].tags),
+         tagText: "Liège BE • 2021",
+      })
+   })
+
+   it("has no images without feature image", () => {
+      const view = toWorkView({ id: "3", feature_image: null })
+      expect(view.imgHeader).toBeUndefined()
+      expect(view.imgThumb).toBeUndefined()
+      expect(view.title).toBe("")
    })
 })

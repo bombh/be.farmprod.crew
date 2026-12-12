@@ -20,7 +20,9 @@
  *   size to the header size (progress, with a small spring bounce).
  * - Opening (onRootLayout): measure root, then animate x / y / width / height of the overlay to the header rect. When
  *   both the image (timing) and the title (spring) have finished, the real header is shown and the overlay removed.
- * - goBack() (back button, Android hardware back) plays the reverse animation, then pops the screen.
+ * - goBack() (back button, Android hardware back) plays the reverse animation, then pops the screen. Before it,
+ *   `options.prepareClose` may give another card to go back to (the detail page showed another work with its
+ *   previous / next buttons), or cancel the close (a transition is running).
  * - iOS: a modal has no native swipe-back, so an edge swipe is re-implemented with Gesture Handler
  *   (swipeGesture + swipeStyle): the screen follows the finger and the list is visible behind it.
  * - The source card hides its image (zoomSourceKey) while the overlay covers it, for a seamless handoff.
@@ -28,9 +30,10 @@
  *
  * Everything is disabled with ENABLE_ZOOM_TRANSITION = false (src/constants/features.ts).
  *
- * Hook signature: useZoomTransition(params, headerHeight, chipsTop)
+ * Hook signature: useZoomTransition(params, headerHeight, chipsTop, options)
  * - params: the route params of the detail screen; headerHeight: target height of the header image;
- *   chipsTop: top of the detail chips row (the chips overlay goes from the card chips to there)
+ *   chipsTop: top of the detail chips row (the chips overlay goes from the card chips to there);
+ *   options.prepareClose: see goBack above
  * Returns the flags (active, enabled, chipsEnabled, isContentReady), refs (rootRef, headerRef, chipsRef), handlers
  * (goBack, onRootLayout, swipeGesture), `progress` (0 card -> 1 header) and the animated styles, which are undefined
  * when the matching part is disabled so they can be spread safely.
@@ -94,6 +97,20 @@ interface ZoomParams {
    chipsH?: string
 }
 
+// New target of the reverse zoom, given by options.prepareClose: the card of another work
+export interface ZoomRetarget {
+   // Id of the work whose card is the new target
+   id: string
+   // Its measured rects, in the route params format ({} when the card cannot be measured: fade out instead)
+   rects: Record<string, number>
+}
+
+// Options of the hook
+interface ZoomOptions {
+   // Called when a close starts: a new target, null to keep the card the screen was opened from, false to cancel
+   prepareClose?: () => Promise<ZoomRetarget | null | false>
+}
+
 // Duration of the zoom image / chips / background animations (ms)
 const DURATION = 400
 // Duration of the plain fades used when there is no source rect (ms)
@@ -145,14 +162,15 @@ export const measureZoomSource = (ref: RefObject<HostInstance | null>, prefix = 
    })
 }
 
-// Parses {prefix}X/Y/W/H string params into a Rect; null when any is missing / invalid or the size is 0
-const toRect = (params: Record<string, string | undefined> | undefined, prefix = "zoom") => {
+// Parses {prefix}X/Y/W/H params (strings from the route, numbers from a retarget) into a Rect; null when any is
+// missing / invalid or the size is 0
+const toRect = (params: Record<string, string | number | undefined> | undefined, prefix = "zoom") => {
    const rect = {
       // Missing params give NaN, rejected by the isFinite check below
-      x: parseFloat(params?.[`${prefix}X`] as string),
-      y: parseFloat(params?.[`${prefix}Y`] as string),
-      width: parseFloat(params?.[`${prefix}W`] as string),
-      height: parseFloat(params?.[`${prefix}H`] as string),
+      x: parseFloat(String(params?.[`${prefix}X`])),
+      y: parseFloat(String(params?.[`${prefix}Y`])),
+      width: parseFloat(String(params?.[`${prefix}W`])),
+      height: parseFloat(String(params?.[`${prefix}H`])),
    }
    const isValid = Object.values(rect).every((v) => Number.isFinite(v)) && rect.width > 0 && rect.height > 0
    return isValid ? rect : null
@@ -210,7 +228,12 @@ const useSwipeGesture = (active: boolean, swipeX: SharedValue<number>, markClosi
 
 // chipsTop: top of the detail chips row (the chips overlay goes from the card chips to there)
 // See header
-const useZoomTransition = (params: ZoomParams | undefined, headerHeight: number, chipsTop: number) => {
+const useZoomTransition = (
+   params: ZoomParams | undefined,
+   headerHeight: number,
+   chipsTop: number,
+   options: ZoomOptions = {},
+) => {
    // Used for goBack()
    const navigation = useNavigation()
    // Route params, all optional
@@ -224,6 +247,13 @@ const useZoomTransition = (params: ZoomParams | undefined, headerHeight: number,
    )
    // Key of the card to hide behind the overlay
    const sourceKey = id != null ? String(id) : null
+   // Target of the reverse zoom: the card the screen was opened from, until prepareClose gives another one
+   const closeTarget = useRef({ key: sourceKey, image: source, chips: chipsSource })
+   // Latest prepareClose, read by goBack
+   const prepareCloseRef = useRef(options.prepareClose)
+   useEffect(() => {
+      prepareCloseRef.current = options.prepareClose
+   })
    // active: the screen is presented as a transparent modal (feature flag)
    // enabled: a source rect is available, the zoom animation can run
    const active = ENABLE_ZOOM_TRANSITION
@@ -274,13 +304,16 @@ const useZoomTransition = (params: ZoomParams | undefined, headerHeight: number,
 
    // Hides the card image of the source (WorkCard reads zoomSourceKey)
    const hideSource = useCallback(() => {
-      if (sourceKey) zoomSourceKey.set(sourceKey)
-   }, [sourceKey])
+      // The opening card, or the card of the work shown when closing (see goBack)
+      const key = closeTarget.current.key
+      if (key) zoomSourceKey.set(key)
+   }, [])
 
    // Shows it again (only if it is still this card)
    const showSource = useCallback(() => {
-      if (sourceKey && zoomSourceKey.get() === sourceKey) zoomSourceKey.set(null)
-   }, [sourceKey])
+      const key = closeTarget.current.key
+      if (key && zoomSourceKey.get() === key) zoomSourceKey.set(null)
+   }, [])
 
    // Never leave a card hidden behind
    // Cleanup on unmount
@@ -429,8 +462,25 @@ const useZoomTransition = (params: ZoomParams | undefined, headerHeight: number,
       if (isClosing.current) return
       isClosing.current = true
 
+      // The detail page may show another work than the opening card: go back to that work's card instead
+      const retarget = await prepareCloseRef.current?.()
+      if (retarget === false) {
+         isClosing.current = false
+         return
+      }
+      if (retarget) {
+         showSource()
+         closeTarget.current = {
+            key: retarget.id,
+            image: toRect(retarget.rects),
+            chips: toRect(retarget.rects, "chips"),
+         }
+      }
+      // Rects of the card to land on
+      const { image: target, chips: chipsTarget } = closeTarget.current
+
       // No source rect, or card not reachable anymore: simple fade out
-      if (!enabled || !isOnScreen(source)) {
+      if (!enabled || !target || !isOnScreen(target)) {
          overlayOpacity.set(withTiming(0, { duration: FADE_DURATION }))
          background.set(withTiming(0, { duration: FADE_DURATION }))
          content.set(
@@ -443,7 +493,7 @@ const useZoomTransition = (params: ZoomParams | undefined, headerHeight: number,
 
       const root = await measureRoot()
       // Rect of the card in root coordinates
-      const target = { ...source, x: source.x - root.x, y: source.y - root.y }
+      const rect = { ...target, x: target.x - root.x, y: target.y - root.y }
 
       // Start from the header current position (it may be scrolled)
       if (isOpened.current && headerRef.current?.measureInWindow) {
@@ -461,7 +511,7 @@ const useZoomTransition = (params: ZoomParams | undefined, headerHeight: number,
       }
 
       // Chips: from the detail chips current position (it may be scrolled) back to the card chips
-      if (chipsEnabled) {
+      if (chipsEnabled && chipsTarget) {
          if (isOpened.current && chipsRef.current?.measureInWindow) {
             await new Promise<void>((resolve) => {
                chipsRef.current!.measureInWindow((cx, cy, cw, ch) => {
@@ -474,9 +524,9 @@ const useZoomTransition = (params: ZoomParams | undefined, headerHeight: number,
                })
             })
          }
-         chipsOffsetX.set(withTiming(chipsSource.x - root.x, { duration: DURATION, easing: EASING }))
-         chipsOffsetY.set(withTiming(chipsSource.y - root.y, { duration: DURATION, easing: EASING }))
-         chipsWidth.set(withTiming(chipsSource.width, { duration: DURATION, easing: EASING }))
+         chipsOffsetX.set(withTiming(chipsTarget.x - root.x, { duration: DURATION, easing: EASING }))
+         chipsOffsetY.set(withTiming(chipsTarget.y - root.y, { duration: DURATION, easing: EASING }))
+         chipsWidth.set(withTiming(chipsTarget.width, { duration: DURATION, easing: EASING }))
       }
 
       hideSource()
@@ -493,17 +543,17 @@ const useZoomTransition = (params: ZoomParams | undefined, headerHeight: number,
       )
       // No title bounce on the way back: the title follows the image, and the screen is popped
       // as soon as they land (the transparent modal blocks the list touches until it is popped)
-      x.set(withTiming(target.x, { duration: DURATION, easing: EASING }))
-      y.set(withTiming(target.y, { duration: DURATION, easing: EASING }))
+      x.set(withTiming(rect.x, { duration: DURATION, easing: EASING }))
+      y.set(withTiming(rect.y, { duration: DURATION, easing: EASING }))
       progress.set(withTiming(0, { duration: DURATION, easing: EASING }))
       width.set(
-         withTiming(target.width, {
+         withTiming(rect.width, {
             duration: DURATION,
             easing: EASING,
          }),
       )
       height.set(
-         withTiming(target.height, { duration: DURATION, easing: EASING }, () => {
+         withTiming(rect.height, { duration: DURATION, easing: EASING }, () => {
             scheduleOnRN(land)
          }),
       )
@@ -511,14 +561,13 @@ const useZoomTransition = (params: ZoomParams | undefined, headerHeight: number,
       active,
       enabled,
       navigation,
-      source,
       chipsEnabled,
-      chipsSource,
       chipsOffsetX,
       chipsOffsetY,
       chipsWidth,
       measureRoot,
       hideSource,
+      showSource,
       land,
       leave,
       x,

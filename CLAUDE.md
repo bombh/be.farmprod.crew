@@ -69,7 +69,7 @@ Custom font: `PermanentMarker-Regular`.
 
 - `src/components/app/` — shared UI (Loading, LoadingGate, MotionView, RenderHtml, ScreenTitle)
 - `src/components/map/` — Map, MapMarker, MapModal
-- `src/components/` — feature cards (WorkCard, ArtistCard, TourCard)
+- `src/components/` — feature cards (WorkCard, ArtistCard, TourCard), WorkFilmstrip (previous / next transition)
 - `src/layouts/` — navigation layouts (AppDrawer, HeaderDrawer, HeaderBack)
 - `src/screens/` — reusable screen components (Gallery)
 - `src/utils/html.ts` — HTML parsing/cleaning for Ghost CMS content (extracts images, strips unwanted tags)
@@ -80,6 +80,7 @@ Custom font: `PermanentMarker-Regular`.
 
 - No global state management — local state + props + navigation params
 - `useTransitionEnd` hook delays heavy renders (maps) until screen transitions complete
+- Work detail previous / next ("filmstrip", `hooks/useWorkFilmstrip.tsx`): the Works list publishes its shown works (filter applied) through `lib/worksNav.ts`; the detail keeps the shown work as local state (no route change) and, on back, the list scrolls to that work's card so the reverse zoom lands on it
 - Console statements are stripped in production via `babel-plugin-transform-remove-console`
 - Portrait-only orientation
 - Custom deep link scheme: `farmprod://`

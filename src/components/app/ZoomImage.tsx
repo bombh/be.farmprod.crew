@@ -8,13 +8,14 @@
  * transition progress (components/app/TitleStrip.tsx). It ignores touches (pointerEvents none).
  *
  * Props: style (animated position / size from the hook), uri (large image), thumbUri (placeholder), title (strip text,
- * strip hidden without it), progress (shared value 0 card -> 1 header, strip hidden without it).
+ * strip hidden without it), progress (shared value 0 card -> 1 header, strip hidden without it), children (drawn over
+ * the image, e.g. the shade of the filmstrip thumbnails in components/WorkFilmstrip.tsx).
  */
 
 import { Image } from "expo-image" // Optimized image with placeholder and fade
 import Animated from "react-native-reanimated" // Animated container (receives the animated style)
 import type { SharedValue } from "react-native-reanimated" // Type of the progress prop
-import type { ComponentProps } from "react" // Type of the style prop
+import type { ComponentProps, ReactNode } from "react" // Type of the style and children props
 import useThemeColors from "@/src/hooks/useThemeColors" // Background color behind the image while loading
 import { AnimatedTitleStrip } from "@/src/components/app/TitleStrip" // Title strip growing with the transition
 
@@ -30,10 +31,12 @@ interface ZoomImageProps {
    title?: string
    // Zoom progress 0 (card) -> 1 (header)
    progress?: SharedValue<number>
+   // Drawn over the image and the strip
+   children?: ReactNode
 }
 
 // See header
-const ZoomImage = ({ style, uri, thumbUri, title, progress }: ZoomImageProps) => {
+const ZoomImage = ({ style, uri, thumbUri, title, progress, children }: ZoomImageProps) => {
    // Theme colors (imageBackground)
    const theme = useThemeColors()
 
@@ -58,6 +61,7 @@ const ZoomImage = ({ style, uri, thumbUri, title, progress }: ZoomImageProps) =>
                progress={progress}
             />
          )}
+         {children}
       </Animated.View>
    )
 }

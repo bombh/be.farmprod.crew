@@ -64,3 +64,43 @@ export const workDetailRequest = (id: string): [Method, string, string] => ["GET
  */
 export const filterWorks = (posts: GhostPost[] = [], slug: string | null = null) =>
    slug ? posts.filter((post) => publicTags(post?.tags).some((tag) => tag?.slug === slug)) : posts
+
+// Bug in expo if parentheses are used in a string (route params): they are removed from titles / excerpts
+export const suppressParenthesis = (value: unknown) => String(value ?? "").replace(/[()]/g, "")
+
+// Ghost image transforms (/size/w300/) only apply to images hosted by Ghost; undefined without image
+export const resizeImage = (uri: string | null | undefined, size: "w300" | "w600" | "w1000") =>
+   uri ? uri.replace("/images/", `/images/size/${size}/`) : undefined
+
+// What the Works card and the Work detail display of a work (also the detail route params, as strings)
+export interface WorkView {
+   // Ghost post id
+   id: string
+   // Title without parentheses
+   title: string
+   // Excerpt without parentheses (custom_excerpt when the list used `fields=`)
+   excerpt: string
+   // Large image (w1000) of the detail header, undefined without image
+   imgHeader?: string
+   // Thumbnail (w300) of the card, undefined without image
+   imgThumb?: string
+   // Year / city chips
+   chips: WorkTagChip[]
+   // "City • Year" text of the chips
+   tagText: string
+}
+
+// Builds the displayed data of a work from its Ghost post (shared by WorkCard and the previous / next navigation of
+// the detail, so both show the same text and images)
+export const toWorkView = (post: GhostPost): WorkView => {
+   const chips = getWorkTags(post.tags)
+   return {
+      id: post.id,
+      title: suppressParenthesis(post.title),
+      excerpt: suppressParenthesis(post.excerpt ?? post.custom_excerpt),
+      imgHeader: resizeImage(post.feature_image, "w1000"),
+      imgThumb: resizeImage(post.feature_image, "w300"),
+      chips,
+      tagText: chips.map((chip) => chip.label).join(" • "),
+   }
+}

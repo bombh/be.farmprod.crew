@@ -23,7 +23,7 @@
 import { Image } from "expo-image" // Thumbnail and prefetch of the large image
 import { useRouter } from "expo-router" // Navigation to the work detail
 import MotionView from "@/src/components/app/MotionView" // Entry animation wrapper
-import { memo, useRef } from "react" // Memoized card; refs of the image and chips (measured for the zoom)
+import { memo, useEffect, useRef } from "react" // Memoized card; registration for the detail navigation; refs
 import { Pressable, Text, View } from "react-native" // Card layout
 import type { HostInstance } from "react-native" // Native view ref type
 import Animated, { useAnimatedStyle } from "react-native-reanimated" // Animated wrappers (exit, hidden-while-zooming)
@@ -32,12 +32,14 @@ import { animations, ENABLE_ZOOM_TRANSITION } from "@/src/constants" // Entry pr
 import type { EntryAnimation } from "@/src/constants/animations" // Config type of the SETTLED constant
 import TagChips from "@/src/components/app/TagChips" // Year / city chips row
 import { TitleStrip } from "@/src/components/app/TitleStrip" // Title over the image
-import { getWorkTags, workDetailRequest } from "@/src/utils/works" // Chips from tags; request tuple of the detail
+// Displayed data of a work; request tuple of the detail
+import { toWorkView, workDetailRequest } from "@/src/utils/works"
 import type { WorkTagChip } from "@/src/utils/works" // Chip shape
 import type { GhostPost } from "@/src/types/ghost" // Post fields used as props
 import { prefetchAPI } from "@/src/hooks/useAPI" // Warm the cache of the detail request
 // Measure the card for the zoom; id of the card covered by the overlay
 import { measureZoomSource, zoomSourceKey } from "@/src/hooks/useZoomTransition"
+import { registerWorkCard } from "@/src/lib/worksNav" // Lets the detail page measure this card (return zoom)
 
 // Local image shown while the thumbnail loads
 const placeholder = require("@/assets/images/placeholder.png")
@@ -52,13 +54,6 @@ const SETTLED: EntryAnimation = {
 // Cascade filter: distance the card slides down while it fades out
 // Distance (px)
 const EXIT_OFFSET = 24
-
-// Bug in expo if parentheses are used in a string
-const suppressParenthesis = (value: unknown) => String(value ?? "").replace(/[()]/g, "")
-
-// Ghost image transforms (/size/w300/) only apply to images hosted by Ghost
-const resizeImage = (uri: string | null | undefined, size: string) =>
-   uri ? uri.replace("/images/", `/images/size/${size}/`) : undefined
 
 // Props of the card
 interface WorkCardProps extends Pick<
@@ -100,6 +95,8 @@ const WorkCard = ({
    entryRun = 0,
    exitProgress,
 }: WorkCardProps) => {
+   // Displayed data (title / excerpt without parentheses, w300 / w1000 images, chips), shared with the detail page
+   const work = toWorkView({ id, title, excerpt: fullExcerpt, custom_excerpt, feature_image, tags })
    // `excerpt` is not returned when the list uses `fields=`: then custom_excerpt is used
    const excerpt = fullExcerpt ?? custom_excerpt
    // Navigation
@@ -126,15 +123,24 @@ const WorkCard = ({
          : {},
    )
 
-   // Thumbnail URL (w300)
-   const img = resizeImage(feature_image, "w300")
-   // Large image URL (w1000) used by the detail header
-   const imgHeader = resizeImage(feature_image, "w1000")
+   // Thumbnail URL (w300), large image URL (w1000) used by the detail header, city / year chips and their text
+   const { imgThumb: img, imgHeader, chips, tagText } = work
+   // The card has chips (read by the measure function below without making it depend on the chips)
+   const hasChips = chips.length > 0
 
-   // City / year chips, also passed as text to the detail page
-   const chips = getWorkTags(tags)
-   // "City • Year" text passed to the detail
-   const tagText = chips.map((chip) => chip.label).join(" • ")
+   // Previous / next navigation of the detail page: the reverse zoom goes back to the card of the work shown, which
+   // measures itself on request (registration follows the id, the card being recycled by FlashList)
+   useEffect(
+      () =>
+         registerWorkCard(String(id), async () => {
+            const [image, chipsRect] = await Promise.all([
+               measureZoomSource(imageRef),
+               hasChips ? measureZoomSource(chipsRef, "chips") : {},
+            ])
+            return { ...image, ...chipsRect }
+         }),
+      [id, hasChips],
+   )
 
    // Press handler, see header
    const showDetail = async () => {
@@ -157,8 +163,8 @@ const WorkCard = ({
          pathname,
          params: {
             id,
-            title: suppressParenthesis(title),
-            excerpt: suppressParenthesis(excerpt),
+            title: work.title,
+            excerpt: work.excerpt,
             ...(imgHeader && { imgHeader }),
             tagText,
             // City / year chips with their filter data: pressable on the detail page (chip flight to Works)

@@ -20,6 +20,9 @@
  * Chip flight (lib/chipFlight.ts): a chip pressed on the work detail page asks this screen for a filter
  * (`onWorksFilterRequest`); the real subtitle is hidden (`subtitleOpacity`), the list is filtered, and once laid out
  * from the top the subtitle position is reported back (`reportSubtitleRect`) so the chip can fly onto it.
+ * Previous / next of the detail page (lib/worksNav.ts): the shown works (filter applied) and whether more pages exist
+ * are published for the detail page, which can also ask for the next page and, before its reverse zoom, for the card
+ * of the work it shows to be scrolled into view (instantly, behind the opaque detail page).
  * Android back button is swallowed on this screen (it would close the app).
  */
 
@@ -52,6 +55,8 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "
 import { scheduleOnRN } from "react-native-worklets" // Calls JS functions from animation callbacks
 // Link with the chip flight of the detail page
 import { onWorksFilterRequest, reportSubtitleRect, subtitleOpacity } from "@/src/lib/chipFlight"
+// Link with the previous / next navigation of the detail page
+import { publishWorks, setLoadMoreWorks, setWorkCardRevealer } from "@/src/lib/worksNav"
 
 // Posts per Ghost page
 const PAGE_SIZE = 15
@@ -67,6 +72,8 @@ const MIN_FILTERED_RESULTS = 6
 // Time after which the entry animation of the first cards is switched off
 const ENTRY_ANIMATION_MS = 1400
 // Cascade filter (chip pressed on a card): the cards fade out downward, then the filtered ones rise in
+// Detail navigation: frames to wait after scrolling to a card, so FlashList renders it before it is measured
+const REVEAL_FRAMES = 2
 // Duration of the cards fade-out (ms)
 const CASCADE_EXIT_MS = 220
 // Same "emphasized decelerate" curve as the other transitions
@@ -290,6 +297,30 @@ export default function Screen() {
    const onEndReached = useCallback(() => {
       if (canFetchMore) fetchNextPage()
    }, [canFetchMore, fetchNextPage])
+
+   // Detail page previous / next: the shown works, in order, and whether more pages exist
+   useEffect(() => publishWorks(visiblePosts, !!hasNextPage), [visiblePosts, hasNextPage])
+   // The detail page loads the next page when it gets close to the last loaded work
+   useEffect(() => setLoadMoreWorks(onEndReached), [onEndReached])
+   // Latest shown works, read by the card revealer
+   const visiblePostsRef = useRef(visiblePosts)
+   useLayoutEffect(() => {
+      visiblePostsRef.current = visiblePosts
+   }, [visiblePosts])
+   // Before its reverse zoom, the detail page asks for the card of the work it shows: the list jumps to it (hidden
+   // behind the detail page), then waits for FlashList to render it
+   useEffect(
+      () =>
+         setWorkCardRevealer(async (id) => {
+            const index = visiblePostsRef.current.findIndex((post) => post.id === id)
+            if (index < 0) return
+            await listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 })
+            for (let frame = 0; frame < REVEAL_FRAMES; frame++) {
+               await new Promise((resolve) => requestAnimationFrame(resolve))
+            }
+         }),
+      [],
+   )
 
    // Filters only apply to loaded works: load more pages while results are few
    useEffect(() => {

@@ -18,20 +18,30 @@
  *   HeaderBack is used instead and the content shows directly.
  * - Chip flight (hooks/useChipFlight.tsx): pressing a chip makes it fly to the subtitle of the Works list filtered on
  *   it (overlay at the bottom of the tree), then the screen closes.
+ * - Previous / next (hooks/useWorkFilmstrip.tsx, components/WorkFilmstrip.tsx, lib/worksNav.ts): round chevron buttons
+ *   on the header (hidden on the first / last work) or a horizontal swipe on the header show the neighbor works of the
+ *   Works list (filter applied) without leaving the screen: the header shrinks into a filmstrip that slides, and the
+ *   new thumbnail grows back into the header. The shown work is then local state (`shown`, null = the opening work of
+ *   the params). The neighbors are prefetched (content + large image), the next list page is loaded near its end,
+ *   and the back button zooms back to the card of the shown work (the list is scrolled to it behind the page).
  * - Share button (utils/share.ts) appears when the post has a url.
  * - Loading / error of the content: <Loading> under the excerpt.
  * HEADER_HEIGHT is set as a style (336 px) because it is also the zoom transition target.
  */
 
-import { ScrollView, View, Text } from "react-native" // Scrollable content and text
+import { View, Text } from "react-native" // Layout and text
 import type { HostInstance } from "react-native" // Native view ref type
-import { Image } from "expo-image" // Header image
+import { Image } from "expo-image" // Header image; prefetch of the neighbor works
 import { useLocalSearchParams, useNavigation } from "expo-router" // Route params; goBack
-import { GestureDetector } from "react-native-gesture-handler" // Wraps the screen for the iOS swipe-back
-import Animated from "react-native-reanimated" // Animated wrappers driven by the zoom / flight styles
-import { useCallback, useMemo } from "react" // Memoized callbacks and chip lists
+import { GestureDetector } from "react-native-gesture-handler" // iOS swipe-back (screen), previous / next swipe (header)
+// Animated wrappers driven by the zoom / flight / filmstrip styles; scroll view ref; show / hide animations
+import Animated, { FadeIn, useAnimatedRef, ZoomIn, ZoomOut } from "react-native-reanimated"
+// Memoized callbacks and lists, shown work, list subscription, prefetch effects
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import MaterialIcons from "@react-native-vector-icons/material-icons" // Previous / next chevrons
+import colors from "tailwindcss/colors" // Chevron colors
 
-import useAPI from "@/src/hooks/useAPI" // Loads the work content
+import useAPI, { prefetchAPI } from "@/src/hooks/useAPI" // Loads the work content; prefetches the neighbors
 import HeaderBack, { BackBar } from "@/src/layouts/HeaderBack" // Native header (no zoom) / in-screen bar (zoom)
 import RenderHtml from "@/src/components/app/RenderHtml" // Renders the Ghost content
 import Loading from "@/src/components/app/Loading" // Loading / error placeholder
@@ -42,9 +52,16 @@ import TagChips, { labelsToItems } from "@/src/components/app/TagChips"
 import Chip from "@/src/components/app/Chip" // Chip drawn by the chip flight overlay
 import useZoomTransition from "@/src/hooks/useZoomTransition" // Zoom transition state and styles
 import useChipFlight from "@/src/hooks/useChipFlight" // Chip flight state and styles
+import useWorkFilmstrip from "@/src/hooks/useWorkFilmstrip" // Previous / next transition
+import useThemeColors from "@/src/hooks/useThemeColors" // Chevron color by theme
+import WorkFilmstrip from "@/src/components/WorkFilmstrip" // Filmstrip drawn during previous / next
+import GlassButton from "@/src/components/app/GlassButton" // Previous / next round buttons
+// Works of the list, next page, card of the shown work (return zoom)
+import { getWorks, loadMoreWorks, revealWorkCard, subscribeWorks } from "@/src/lib/worksNav"
 import { shareLink } from "@/src/utils/share" // Native share sheet
-import { workDetailRequest } from "@/src/utils/works" // Request tuple of the detail (shared with the card prefetch)
-import type { WorkTagChip } from "@/src/utils/works" // Chip shape
+// Request tuple of the detail (shared with the card prefetch); displayed data of a work; image sizes
+import { resizeImage, toWorkView, workDetailRequest } from "@/src/utils/works"
+import type { WorkTagChip, WorkView } from "@/src/utils/works" // Chip shape; displayed data of a work
 import type { GhostPostsResponse } from "@/src/types/ghost" // Shape of the detail response
 
 // Local image shown while the header loads
@@ -56,6 +73,14 @@ const HEADER_HEIGHT = 336
 // Space between the header image and the city / year chips (also the zoom transition target of the chips)
 // Gap in px
 const CHIPS_GAP = 14
+// Previous / next buttons: above the title strip of the header (49 px high) with a 10 px margin
+const NAV_BUTTONS_BOTTOM = 59
+// Lets the press feedback of the previous / next buttons show before the header turns into the filmstrip (ms)
+const NAV_ACTION_DELAY = 90
+// Works kept around the shown one in the filmstrip (each side)
+const FILM_NEIGHBORS = 2
+// The next list page is loaded when the shown work is this close to the last loaded one
+const LOAD_MORE_AHEAD = 3
 
 // Route params set by WorkCard (strings): the card, its image / chips rects (zoom transition) and its chips (JSON)
 // id and title are always set by WorkCard, the others may be missing (no image, no chips...)
@@ -103,14 +128,111 @@ const WorkDetail = ({
    // Get route params
    // All route params
    const params = useLocalSearchParams<WorkDetailParams>()
-   // Params displayed right away
-   const { id, title, excerpt, imgHeader, imgThumb, tagText } = params
    // Used to close the screen
    const navigation = useNavigation()
+   // Icon color by theme
+   const { isDark } = useThemeColors()
+
+   // Works of the Works list (filter applied), to find the previous / next ones
+   const { works, hasMore } = useSyncExternalStore(subscribeWorks, getWorks)
+   // Work shown after a previous / next, null = the opening work (params)
+   const [shown, setShown] = useState<WorkView | null>(null)
+   // The content HTML is unmounted during a previous / next transition (heavy to build while animating)
+   const [isNavigating, setIsNavigating] = useState(false)
+   // City / year chips of the opening work (JSON param)
+   const paramChips = useMemo(() => parseChips(params.chips), [params.chips])
+   // Opening work, displayed right away from the params
+   const opening: WorkView = useMemo(
+      () => ({
+         id: params.id,
+         title: params.title,
+         excerpt: params.excerpt ?? "",
+         imgHeader: params.imgHeader,
+         imgThumb: params.imgThumb,
+         chips: paramChips,
+         tagText: params.tagText ?? "",
+      }),
+      [params.id, params.title, params.excerpt, params.imgHeader, params.imgThumb, params.tagText, paramChips],
+   )
+   // Displayed work
+   const work = shown ?? opening
+   const { id, title, excerpt, imgHeader, imgThumb, tagText } = work
+   // Its position in the list (-1: not in it, no previous / next)
+   const index = works.findIndex((post) => post.id === id)
 
    // Zoom transition from the list (no-op when ENABLE_ZOOM_TRANSITION is false)
-   // Zoom state / styles; HEADER_HEIGHT is the target image height and the chips go to HEADER_HEIGHT + CHIPS_GAP
-   const zoom = useZoomTransition(params, HEADER_HEIGHT, HEADER_HEIGHT + CHIPS_GAP)
+   // Zoom state / styles; HEADER_HEIGHT is the target image height and the chips go to HEADER_HEIGHT + CHIPS_GAP.
+   // After a previous / next, the back button zooms to the card of the shown work (scrolled into view behind the page)
+   // Filmstrip busy check, set once the filmstrip hook exists (it needs zoom.swipeGesture): no close during a transition
+   const isFilmBusy = useRef<() => boolean>(() => false)
+   const zoom = useZoomTransition(params, HEADER_HEIGHT, HEADER_HEIGHT + CHIPS_GAP, {
+      prepareClose: async () => {
+         if (isFilmBusy.current()) return false
+         if (!shown || shown.id === params.id) return null
+         return { id: shown.id, rects: await revealWorkCard(shown.id) }
+      },
+   })
+
+   // Page scroll view (scrolled to the top during previous / next)
+   const scrollRef = useAnimatedRef<Animated.ScrollView>()
+   // Latest works, read when the filmstrip swaps the work
+   const worksRef = useRef(works)
+   useEffect(() => {
+      worksRef.current = works
+   }, [works])
+   // Previous / next transition
+   const film = useWorkFilmstrip({
+      index,
+      count: works.length,
+      enabled: zoom.isContentReady && index >= 0,
+      headerHeight: HEADER_HEIGHT,
+      scrollRef,
+      edgeGesture: zoom.swipeGesture,
+      // Old text hidden: show the new work, without its HTML until the end of the transition
+      onSwap: (next) => {
+         const post = worksRef.current[next]
+         if (!post) return
+         setIsNavigating(true)
+         setShown(toWorkView(post))
+      },
+      onEnd: () => setIsNavigating(false),
+   })
+   useEffect(() => {
+      isFilmBusy.current = film.isBusy
+   }, [film.isBusy])
+   // Stable "new work rendered" signal of the filmstrip
+   const markSwapRendered = film.markSwapRendered
+
+   // New work rendered: its text can come in (next frame: it is painted)
+   useEffect(() => {
+      if (!shown) return
+      const frame = requestAnimationFrame(markSwapRendered)
+      return () => cancelAnimationFrame(frame)
+   }, [shown, markSwapRendered])
+
+   // Neighbors prefetched (content + large image) so they show without waiting; next list page near the end
+   useEffect(() => {
+      if (index < 0) return
+      for (const neighbor of [works[index - 1], works[index + 1]]) {
+         if (!neighbor) continue
+         prefetchAPI(...workDetailRequest(neighbor.id))
+         const image = resizeImage(neighbor.feature_image, "w1000")
+         if (image) Image.prefetch(image).catch(() => {})
+      }
+      if (hasMore && index >= works.length - 1 - LOAD_MORE_AHEAD) loadMoreWorks()
+   }, [index, works, hasMore])
+
+   // Works drawn in the filmstrip: the shown one and its neighbors
+   const filmWorks = useMemo(() => {
+      if (index < 0) return []
+      const from = Math.max(0, index - FILM_NEIGHBORS)
+      return works
+         .slice(from, index + FILM_NEIGHBORS + 1)
+         .map((post, offset) => ({ index: from + offset, work: toWorkView(post) }))
+   }, [works, index])
+   // Neighbors exist
+   const hasPrevious = index > 0
+   const hasNext = index >= 0 && index < works.length - 1
 
    // Chip flight: a pressed chip flies to the subtitle of the Works list filtered on it, then the page closes
    // Closes the screen (after the chip flight)
@@ -120,9 +242,8 @@ const WorkDetail = ({
    // Stable start function
    const startFlight = flight.start
 
-   // City / year chips of the card: pressable with their filter data, plain labels otherwise ("City • Year")
-   // Chips parsed from the param, recomputed only when it changes
-   const chipData = useMemo(() => parseChips(params.chips), [params.chips])
+   // City / year chips of the work: pressable with their filter data, plain labels otherwise ("City • Year")
+   const chipData = work.chips
    const chips = useMemo(
       () =>
          chipData.length > 0
@@ -181,64 +302,133 @@ const WorkDetail = ({
                         style={zoom.backgroundStyle}
                      />
                   )}
-                  <ScrollView
+                  <Animated.ScrollView
+                     ref={scrollRef}
                      className={zoom.active ? "relative w-full" : "relative w-full bg-white dark:bg-neutral-950"}
                   >
-                     <Animated.View
-                        ref={zoom.headerRef}
-                        collapsable={false}
-                        style={zoom.headerStyle}
-                     >
-                        <Image
-                           source={imgHeader ? { uri: imgHeader } : placeholder}
-                           className="w-full"
-                           style={{ height: HEADER_HEIGHT }}
-                           placeholder={zoom.enabled && imgThumb ? { uri: imgThumb } : placeholder}
-                           placeholderContentFit="cover"
-                           transition={500}
-                           accessible={false}
-                        />
-                        <TitleStrip
-                           title={title}
-                           size="header"
-                           isHeader
-                        />
-                     </Animated.View>
-                     {chips.length > 0 && (
-                        <Animated.View style={[{ paddingTop: CHIPS_GAP }, zoom.chipsStyle]}>
-                           <TagChips
-                              ref={zoom.chipsRef}
-                              items={chips}
-                           />
+                     {/* Header: a horizontal swipe shows the previous / next work; hidden under the filmstrip */}
+                     <GestureDetector gesture={film.gesture}>
+                        <Animated.View style={film.headerStyle}>
+                           <Animated.View
+                              ref={zoom.headerRef}
+                              collapsable={false}
+                              style={zoom.headerStyle}
+                           >
+                              <Image
+                                 source={imgHeader ? { uri: imgHeader } : placeholder}
+                                 className="w-full"
+                                 style={{ height: HEADER_HEIGHT }}
+                                 placeholder={(zoom.enabled || shown) && imgThumb ? { uri: imgThumb } : placeholder}
+                                 placeholderContentFit="cover"
+                                 // After a previous / next the image is prefetched: shown at once under the filmstrip
+                                 transition={shown ? 0 : 500}
+                                 recyclingKey={id}
+                                 accessible={false}
+                              />
+                              <TitleStrip
+                                 title={title}
+                                 size="header"
+                                 isHeader
+                              />
+                              {hasPrevious && (
+                                 <Animated.View
+                                    entering={ZoomIn}
+                                    exiting={ZoomOut}
+                                    className="absolute left-3"
+                                    style={{ bottom: NAV_BUTTONS_BOTTOM }}
+                                 >
+                                    <GlassButton
+                                       className="flex items-center justify-center bg-white/60 dark:bg-black/50 w-10 h-10 rounded-full"
+                                       onPress={() => film.goTo(index - 1)}
+                                       actionDelay={NAV_ACTION_DELAY}
+                                       accessibilityRole="button"
+                                       accessibilityLabel="Previous work"
+                                    >
+                                       <MaterialIcons
+                                          name="chevron-left"
+                                          size={28}
+                                          color={isDark ? colors.white : colors.black}
+                                       />
+                                    </GlassButton>
+                                 </Animated.View>
+                              )}
+                              {hasNext && (
+                                 <Animated.View
+                                    entering={ZoomIn}
+                                    exiting={ZoomOut}
+                                    className="absolute right-3"
+                                    style={{ bottom: NAV_BUTTONS_BOTTOM }}
+                                 >
+                                    <GlassButton
+                                       className="flex items-center justify-center bg-white/60 dark:bg-black/50 w-10 h-10 rounded-full"
+                                       onPress={() => film.goTo(index + 1)}
+                                       actionDelay={NAV_ACTION_DELAY}
+                                       accessibilityRole="button"
+                                       accessibilityLabel="Next work"
+                                    >
+                                       <MaterialIcons
+                                          name="chevron-right"
+                                          size={28}
+                                          color={isDark ? colors.white : colors.black}
+                                       />
+                                    </GlassButton>
+                                 </Animated.View>
+                              )}
+                           </Animated.View>
                         </Animated.View>
-                     )}
-                     <Animated.View style={zoom.contentStyle}>
-                        <View className="px-3 py-5">
-                           <Text className="text-lg text-center text-neutral-500 dark:text-neutral-400 leading-6">
-                              {excerpt}
-                           </Text>
-                        </View>
-
-                        {(isLoading || isError) && (
-                           <Loading
-                              key="loadingWorks"
-                              label="Loading Works"
-                              isError={isError}
-                              refetch={refetch}
-                           />
+                     </GestureDetector>
+                     {/* Text of the work: leaves and comes in with the previous / next transition */}
+                     <Animated.View style={film.contentStyle}>
+                        {chips.length > 0 && (
+                           <Animated.View style={[{ paddingTop: CHIPS_GAP }, zoom.chipsStyle]}>
+                              <TagChips
+                                 ref={zoom.chipsRef}
+                                 items={chips}
+                              />
+                           </Animated.View>
                         )}
+                        <Animated.View style={zoom.contentStyle}>
+                           <View className="px-3 py-5">
+                              <Text className="text-lg text-center text-neutral-500 dark:text-neutral-400 leading-6">
+                                 {excerpt}
+                              </Text>
+                           </View>
 
-                        {/* Rendered once the zoom image is in place: building it during the animation dropped frames */}
-                        {!isLoading && !isError && !!post && zoom.isContentReady && (
-                           <RenderHtml
-                              html={post.html}
-                              authors={post.authors}
-                              gallery={true}
-                              picturesPathname={picturesPathname}
-                           />
-                        )}
+                           {(isLoading || isError) && (
+                              <Loading
+                                 key="loadingWorks"
+                                 label="Loading Works"
+                                 isError={isError}
+                                 refetch={refetch}
+                              />
+                           )}
+
+                           {/* Rendered once the zoom image is in place: building it during the animation dropped frames.
+                            Same during a previous / next transition, then it fades in */}
+                           {!isLoading && !isError && !!post && zoom.isContentReady && !isNavigating && (
+                              <Animated.View entering={shown ? FadeIn.duration(250) : undefined}>
+                                 <RenderHtml
+                                    html={post.html}
+                                    authors={post.authors}
+                                    gallery={true}
+                                    picturesPathname={picturesPathname}
+                                 />
+                              </Animated.View>
+                           )}
+                        </Animated.View>
                      </Animated.View>
-                  </ScrollView>
+                  </Animated.ScrollView>
+                  {/* Previous / next: the header turns into a filmstrip of the neighbor works */}
+                  {film.isReady && (
+                     <WorkFilmstrip
+                        works={filmWorks}
+                        geometry={film.geometry}
+                        f={film.f}
+                        p={film.p}
+                        filmY={film.filmY}
+                        filmShown={film.filmShown}
+                     />
+                  )}
                   {zoom.enabled && (
                      <ZoomImage
                         style={zoom.overlayStyle}
