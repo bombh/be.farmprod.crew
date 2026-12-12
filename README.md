@@ -1,6 +1,6 @@
-# Farm Prod Crew
+# FARMPROD Crew
 
-Mobile app for the **Farm Prod** street art collective: browse the collective's works and artists, follow street art
+Mobile app for the **FARMPROD** street art collective: browse the collective's works and artists, follow street art
 tours on interactive maps, and discover the 20-year anniversary book and exhibition.
 
 Content (works, artists, pages) comes from the collective's headless **Ghost CMS**; tour map data comes from

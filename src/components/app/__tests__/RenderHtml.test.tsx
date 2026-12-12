@@ -115,7 +115,7 @@ const BASE = "https://www.farmprod.be/content/images"
 
 // Ghost-like content: paragraph with link and entity, image card, h2, h3, ul, ol, second image
 const html =
-   '<p>Painted by <a href="https://farmprod.be">Farm Prod</a> &amp; friends.</p>' +
+   '<p>Painted by <a href="https://farmprod.be">FARMPROD</a> &amp; friends.</p>' +
    `<figure class="kg-card kg-image-card"><img src="${BASE}/2023/05/wall.jpg" class="kg-image" alt="" srcset="${BASE}/size/w600/2023/05/wall.jpg 600w"></figure>` +
    '<h2 id="details">Details</h2>' +
    '<h3 id="sub">Sub title</h3>' +
@@ -132,7 +132,7 @@ describe("RenderHtml", () => {
    it("renders paragraphs, headings, list items and images", async () => {
       await render(<RenderHtml html={html} />)
 
-      expect(screen.getByText("Painted by Farm Prod & friends.")).toBeTruthy()
+      expect(screen.getByText("Painted by FARMPROD & friends.")).toBeTruthy()
       expect(screen.getByText("Details")).toBeTruthy()
       expect(screen.getByText("Sub title")).toBeTruthy()
       expect(screen.getByText("• Spray")).toBeTruthy()

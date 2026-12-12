@@ -54,7 +54,7 @@ describe("cleanHtml", () => {
    })
 
    it("turns a Ghost image card into a single w600 <img> tag, without srcset or caption", () => {
-      const result = cleanHtml(imageCard("2023/05/wall.jpg", "Photo by Farm Prod"))
+      const result = cleanHtml(imageCard("2023/05/wall.jpg", "Photo by FARMPROD"))
       expect(result).toEqual([`<img src="${BASE}/size/w600/2023/05/wall.jpg">`])
    })
 
@@ -65,9 +65,9 @@ describe("cleanHtml", () => {
 
    it("keeps the text of links, strong and em inside paragraphs", () => {
       const html =
-         '<p>Painted by <a href="https://www.instagram.com/farmprod/" rel="noreferrer">Farm Prod</a> ' +
+         '<p>Painted by <a href="https://www.instagram.com/farmprod/" rel="noreferrer">FARMPROD</a> ' +
          "with <strong>Ozie</strong> and <em>Nean</em>.</p>"
-      expect(cleanHtml(html)).toEqual(["<p>Painted by Farm Prod with Ozie and Nean.</p>"])
+      expect(cleanHtml(html)).toEqual(["<p>Painted by FARMPROD with Ozie and Nean.</p>"])
    })
 
    it("handles nested inline tags", () => {
@@ -122,7 +122,7 @@ describe("cleanHtml", () => {
          '<figure class="kg-card kg-embed-card"><iframe src="https://www.youtube.com/embed/x" width="200"></iframe></figure>' +
          "<script>alert('x')</script>" +
          '<figure class="kg-card kg-bookmark-card"><a class="kg-bookmark-container" href="https://farmprod.be">' +
-         '<div class="kg-bookmark-content"><div class="kg-bookmark-title">Farm Prod</div></div>' +
+         '<div class="kg-bookmark-content"><div class="kg-bookmark-title">FARMPROD</div></div>' +
          '<div class="kg-bookmark-thumbnail"><img src="https://farmprod.be/thumb.jpg" alt=""></div></a></figure>' +
          "<p>After</p>"
       expect(cleanHtml(html)).toEqual(["<p>Before</p>", "<p>After</p>"])
@@ -195,7 +195,7 @@ describe("image helpers", () => {
 
    it("works end to end with a full Ghost post", () => {
       const post =
-         '<p>The <a href="https://farmprod.be">Farm Prod</a> crew painted a new wall.</p>' +
+         '<p>The <a href="https://farmprod.be">FARMPROD</a> crew painted a new wall.</p>' +
          imageCard("2023/05/wall.jpg", "Caption") +
          '<h2 id="details">Details</h2>' +
          imageCard("2023/05/detail.jpg")

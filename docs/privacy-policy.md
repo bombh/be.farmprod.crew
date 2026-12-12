@@ -1,9 +1,9 @@
-# Privacy Policy — Farmprod app
+# Privacy Policy — FARMPROD app
 
 _Last updated: November 19, 2026_
 
-This policy explains how the **Farmprod** mobile app (the "App") handles your information. The App showcases the works,
-artists and street art tours of the Farm Prod collective.
+This policy explains how the **FARMPROD** mobile app (the "App") handles your information. The App showcases the works,
+artists and street art tours of the FARMPROD collective.
 
 **In short: the App has no accounts, no ads, no analytics and no tracking. We do not collect, store or sell any personal
 data.**

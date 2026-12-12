@@ -6,7 +6,7 @@
  * 20 years, About, each with a FontAwesome6 icon on the right of its label.
  *
  * Contents:
- * - AppDrawerContent: the custom drawer body: the Farm Prod logo, the list of menu items (DrawerItemList), two
+ * - AppDrawerContent: the custom drawer body: the FARMPROD logo, the list of menu items (DrawerItemList), two
  *   round social buttons (Facebook, Instagram: open the native app when installed, else the website, see
  *   `openWebOrApp`) and the ThemeSwitch.
  * - ThemeSwitch: a Light / Dark segmented control (radio group). The selected value is the current NativeWind color
@@ -130,7 +130,7 @@ const AppDrawerContent = (props: DrawerContentComponentProps) => {
                   openWebOrApp("https://www.facebook.com/FarmProd/", "fb://profile/166003850137702")
                }}
                accessibilityRole="link"
-               accessibilityLabel="Farm Prod on Facebook"
+               accessibilityLabel="FARMPROD on Facebook"
                hitSlop={8}
             >
                <FontAwesome6
@@ -146,7 +146,7 @@ const AppDrawerContent = (props: DrawerContentComponentProps) => {
                   openWebOrApp("https://www.instagram.com/farmprod/", "instagram://user?username=farmprod")
                }}
                accessibilityRole="link"
-               accessibilityLabel="Farm Prod on Instagram"
+               accessibilityLabel="FARMPROD on Instagram"
                hitSlop={8}
             >
                <FontAwesome6

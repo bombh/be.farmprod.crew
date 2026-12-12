@@ -1,4 +1,4 @@
-# Farmprod API
+# FARMPROD API
 
 ### Get all posts
 GET https://www.farmprod.be/ghost/api/content/posts/?key=fd7713115a89c0789d3753d616&limit=100&include=tags

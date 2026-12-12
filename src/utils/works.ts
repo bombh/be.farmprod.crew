@@ -3,7 +3,7 @@
  *
  * Helpers around Ghost posts (= works) for the Works list filters and the Work detail screen.
  *
- * Ghost tag convention of the Farm Prod site: the first two tags of a post are internal (hash tags like "#work"),
+ * Ghost tag convention of the FARMPROD site: the first two tags of a post are internal (hash tags like "#work"),
  * the following ones are the PUBLIC tags: a city written "City (CC)" and a 4-digit year. `getWorkTags` turns those
  * public tags into filter chips (type "year" or "city"), `filterWorks` keeps the works having a tag slug, and
  * `workDetailRequest` builds the Ghost request of one work so the detail screen and the prefetch done when a card is

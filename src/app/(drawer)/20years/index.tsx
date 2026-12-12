@@ -124,7 +124,7 @@ export default function Screen() {
 
             <ParallaxHeader
                source={images.team}
-               accessibilityLabel="The Farm Prod team"
+               accessibilityLabel="The FARMPROD team"
             />
 
             <Reveal className="bg-black dark:bg-neutral-800 m-5 px-5 py-3">
@@ -137,7 +137,7 @@ export default function Screen() {
             </Reveal>
 
             <Text className="text-xl text-black dark:text-white text-center mx-5 px-5 py-2">
-               IN PAINT WE TRUST - FARM PROD {"\n"}cfc Editions
+               IN PAINT WE TRUST - FARMPROD {"\n"}cfc Editions
             </Text>
 
             <View className="mx-5 p-3">
@@ -186,7 +186,7 @@ export default function Screen() {
             </View>
 
             <Text className="text-base text-black dark:text-white text-justify mx-5 px-5 py-2 mb-5">
-               This publication, richly illustrated with rare and original documents traces the history of Farm Prod, a
+               This publication, richly illustrated with rare and original documents traces the history of FARMPROD, a
                collective of cosmopolitan street artists.
             </Text>
 

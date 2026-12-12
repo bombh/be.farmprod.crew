@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Farmprod",
+    "name": "FARMPROD",
     "slug": "Farmprod",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -35,7 +35,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Farm Prod uses your location to show where you are on street art tours.",
+          "locationWhenInUsePermission": "FARMPROD uses your location to show where you are on street art tours.",
           "locationAlwaysAndWhenInUsePermission": false,
           "locationAlwaysPermission": false,
           "motionUsagePermission": false

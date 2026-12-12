@@ -1,7 +1,7 @@
 /**
  * map.ts
  *
- * TypeScript shapes of the tour map JSON published by the Farm Prod map site
+ * TypeScript shapes of the tour map JSON published by the FARMPROD map site
  * (map.farmprod.be/street-art-map-olln/public/app/data/places.<tour>.json). Type-only file.
  *
  * Role in the app: the JSON is downloaded with `useFetch<TourPlaces>()` (hooks/useFetch.ts) in the tour detail screen

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-React Native mobile app built with **Expo SDK 58** (React 19.3, React Native 0.88) and **expo-router** (navigation built in: import from `expo-router`, `expo-router/drawer`, never from `@react-navigation/*`) for the Farm Prod street art collective. Showcases works, artists, tours (interactive maps), and a 20-year anniversary section. Content is managed via a headless **Ghost CMS** API.
+React Native mobile app built with **Expo SDK 58** (React 19.3, React Native 0.88) and **expo-router** (navigation built in: import from `expo-router`, `expo-router/drawer`, never from `@react-navigation/*`) for the FARMPROD street art collective. Showcases works, artists, tours (interactive maps), and a 20-year anniversary section. Content is managed via a headless **Ghost CMS** API.
 
 ## Commands
 
@@ -86,6 +86,7 @@ Custom font: `PermanentMarker-Regular`.
 
 ## Code Style
 
+- Name spelling: in any text, always **FARMPROD** (one word, all capitals), never "Farm Prod" / "Farmprod" / "FarmProd": UI strings, app.json display name and permission texts, docs, comments, tests. Technical identifiers keep their spelling (URLs, `be.farmprod.crew`, Expo `slug`, `farmprod://`, storage keys, emails)
 - 3-space indentation
 - No semicolons
 - Prettier with `printWidth: 120`, single attribute per line

@@ -5,7 +5,7 @@
  * configures its screen through `<Stack.Screen options>` (header shown, custom `header`, slide_from_right animation).
  * The header is a 56 px bar under the safe area, on the theme background: a round menu GlassButton on the left
  * (opens the drawer with `navigation.openDrawer()`, after a short delay so the press animation is visible) and the
- * Farm Prod logo on the right (the dark-theme variant in dark mode). The screens that use it render `<HeaderDrawer />`
+ * FARMPROD logo on the right (the dark-theme variant in dark mode). The screens that use it render `<HeaderDrawer />`
  * as their first child. Detail screens use layouts/HeaderBack.tsx instead.
  */
 
