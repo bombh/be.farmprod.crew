@@ -52,8 +52,6 @@ const THUMB_STRIDE = 0.46
 const THUMB_RATIO = 0.74
 // The centered thumbnail is this much bigger
 const CENTER_GROW = 0.14
-// Strip margin above and below the thumbnails (px)
-const BAND_PADDING = 22
 // Corner radius of a thumbnail (px)
 const THUMB_RADIUS = 10
 
@@ -105,7 +103,6 @@ export const filmGeometry = (width: number, headerHeight: number) => {
       stride: width * THUMB_STRIDE,
       centerGrow: CENTER_GROW,
       radius: THUMB_RADIUS,
-      bandHeight: thumbHeight * (1 + CENTER_GROW) + BAND_PADDING * 2,
    }
 }
 

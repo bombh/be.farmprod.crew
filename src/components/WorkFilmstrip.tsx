@@ -2,7 +2,7 @@
  * WorkFilmstrip.tsx
  *
  * Filmstrip drawn over the Work detail header during the previous / next transition (hooks/useWorkFilmstrip.tsx):
- * a translucent black band with sprocket holes, and one cell per work around the shown one. Each cell is a ZoomImage
+ * the images of the works around the shown one, side by side (no band behind them). Each cell is a ZoomImage
  * (the same image + title strip as the zoom transition) whose rect goes from "full header" (p = 0, side by side, one
  * screen width apart) to "thumbnail of the strip" (p = 1), placed by its distance to the centered work `f`.
  * At p = 0 the centered cell is exactly the header, which makes the handoff with the real header invisible.
@@ -12,7 +12,6 @@
  * values of the hook).
  */
 
-import { View } from "react-native" // Layout of the band and the holes
 // Reanimated: animated views, derived value (title strip progress), animated styles
 import Animated, { useAnimatedStyle, useDerivedValue } from "react-native-reanimated"
 import type { SharedValue } from "react-native-reanimated" // Types of the shared value props
@@ -21,15 +20,8 @@ import ZoomImage from "@/src/components/app/ZoomImage" // Image + title strip of
 import type { FilmGeometry } from "@/src/hooks/useWorkFilmstrip" // Sizes of the strip
 import type { WorkView } from "@/src/utils/works" // Displayed data of a work
 
-// Sprocket holes: width, gap (px)
-const HOLE_WIDTH = 9
-const HOLE_GAP = 9
-// Holes pattern period (px)
-const HOLE_PERIOD = HOLE_WIDTH + HOLE_GAP
 // Shade of the thumbnails that are not centered, at p = 1
 const SIDE_SHADE = 0.45
-// Band height at p = 0, as a fraction of its full height (it opens while the header shrinks)
-const BAND_START_SCALE = 0.45
 
 // Shared values of the hook
 interface FilmValues {
@@ -104,33 +96,6 @@ const FilmCell = ({ index, work, geometry, f, p }: FilmWork & FilmValues & { geo
    )
 }
 
-// A row of sprocket holes, scrolling with the strip
-const Holes = ({ geometry, f, p, edge }: FilmValues & { geometry: FilmGeometry; edge: "top" | "bottom" }) => {
-   // Enough holes to cover the width plus one period on each side
-   const count = Math.ceil(geometry.width / HOLE_PERIOD) + 2
-
-   // Moves with the strip (modulo one period, the pattern repeats)
-   const style = useAnimatedStyle(() => {
-      const travel = f.get() * lerp(geometry.width, geometry.stride, p.get())
-      return { transform: [{ translateX: -(((travel % HOLE_PERIOD) + HOLE_PERIOD) % HOLE_PERIOD) }] }
-   })
-
-   return (
-      <Animated.View
-         className={`absolute flex-row ${edge === "top" ? "top-[7px]" : "bottom-[7px]"}`}
-         style={[{ left: -HOLE_PERIOD, gap: HOLE_GAP }, style]}
-      >
-         {Array.from({ length: count }, (_, hole) => (
-            <View
-               key={hole}
-               className="h-[6px] rounded-sm bg-white/55"
-               style={{ width: HOLE_WIDTH }}
-            />
-         ))}
-      </Animated.View>
-   )
-}
-
 // See header
 const WorkFilmstrip = ({
    works,
@@ -151,35 +116,12 @@ const WorkFilmstrip = ({
       transform: [{ translateY: filmY.get() }],
    }))
 
-   // Band: opens and darkens while the header shrinks
-   const bandStyle = useAnimatedStyle(() => ({
-      opacity: Math.min(1, p.get() * 1.7),
-      transform: [{ scaleY: lerp(BAND_START_SCALE, 1, p.get()) }],
-   }))
-
    return (
       <Animated.View
          pointerEvents="none"
          className="absolute top-0 left-0 right-0"
          style={[{ height: geometry.headerHeight }, layerStyle]}
       >
-         <Animated.View
-            className="absolute left-0 right-0 overflow-hidden bg-black/70"
-            style={[{ top: (geometry.headerHeight - geometry.bandHeight) / 2, height: geometry.bandHeight }, bandStyle]}
-         >
-            <Holes
-               geometry={geometry}
-               f={f}
-               p={p}
-               edge="top"
-            />
-            <Holes
-               geometry={geometry}
-               f={f}
-               p={p}
-               edge="bottom"
-            />
-         </Animated.View>
          {works.map(({ index, work }) => (
             <FilmCell
                key={work.id}
