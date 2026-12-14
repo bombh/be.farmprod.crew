@@ -23,13 +23,14 @@
  * The sheet opens at one snap point (75% of the screen), can be dragged down to close (onClose; its pan fails on a
  * horizontal move so the swipe is ours), and has a backdrop that blocks touches behind it.
  *
+ * Android: the system back closes the sheet (animated, like the pan down) instead of leaving the tour.
  * Props: points (tour points), index (point shown at opening), onIndexChange, onClose, userLocation (optional).
  */
 
 // Layout; Platform.select for the maps URL scheme; Linking opens the maps app; layout event type; screen size
-import { View, Text, Pressable, Platform, Linking, useWindowDimensions } from "react-native"
+import { View, Text, Pressable, Platform, Linking, useWindowDimensions, BackHandler } from "react-native"
 import type { LayoutChangeEvent } from "react-native"
-import { useCallback, useState } from "react" // Renderers, handlers, local state
+import { useCallback, useEffect, useRef, useState } from "react" // Renderers, handlers, state, sheet ref
 import { useSafeAreaInsets } from "react-native-safe-area-context" // Android navigation bar height
 import type { ReactNode } from "react" // Children of a line
 import BottomSheet, { BottomSheetBackdrop } from "@gorhom/bottom-sheet" // Sheet and its dimmed backdrop
@@ -161,6 +162,17 @@ const MapModal = ({
    // User position; without it the distance is not shown
    userLocation?: Coordinates | null
 }) => {
+   // Sheet, closed by the Android system back
+   const sheetRef = useRef<BottomSheet>(null)
+   // Android system back: closes the sheet first (onClose follows), the next back leaves the tour
+   useEffect(() => {
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+         sheetRef.current?.close()
+         return true
+      })
+      return () => subscription.remove()
+   }, [])
+
    // Screen size: first estimate of the sheet content size (replaced by its layout)
    const window = useWindowDimensions()
    const [size, setSize] = useState({ width: window.width, height: window.height * SHEET_RATIO })
@@ -246,6 +258,7 @@ const MapModal = ({
    // the whole sheet, and during previous / next the dimmed map shows around the thumbnails
    return (
       <BottomSheet
+         ref={sheetRef}
          snapPoints={SNAP_POINTS}
          index={0}
          enableDynamicSizing={false}

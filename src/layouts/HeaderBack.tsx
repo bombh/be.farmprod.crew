@@ -10,10 +10,12 @@
  *   options>`: header shown, transparent, slide_from_right animation, and BackBar as the custom header.
  * Back action: `onBack` when provided (e.g. the reverse zoom transition), otherwise `navigation.goBack()`. The
  * GlassButton delays the action by NAV_ACTION_DELAY so its press animation is visible before the screen changes.
+ * Android: no back button (the system back of the navigation bar goes back, with the reverse zoom on the work detail);
+ * an empty slot keeps the share button / logo on the right. iOS keeps it.
  * Colors: icons follow the theme (useThemeColors); the buttons are translucent white / black.
  */
 
-import { Image, View } from "react-native" // Layout and logo badge image
+import { Image, Platform, View } from "react-native" // Layout, logo badge image, Android check
 import type { StyleProp, ViewStyle } from "react-native" // Type of the style prop
 import { useNavigation, Stack } from "expo-router" // goBack; Stack.Screen sets the header options
 import colors from "tailwindcss/colors" // Tailwind colors for icon values
@@ -25,6 +27,9 @@ import GlassButton from "@/src/components/app/GlassButton" // Round buttons with
 // Lets the press animation show before the drawer/back navigation covers the button
 // Delay (ms) before the navigation action
 const NAV_ACTION_DELAY = 120
+
+// Android goes back with the system back button (see header)
+const SHOW_BACK = Platform.OS !== "android"
 
 // Logo of the badge
 const logo = require("@/assets/images/logo_128.png")
@@ -67,19 +72,23 @@ export function BackBar({ onBack, onShare, shareLabel = "Share", hideLogo, style
             pointerEvents="box-none"
             className="flex-row justify-between items-center h-14 px-4"
          >
-            <GlassButton
-               className="flex items-center justify-center bg-white/60 dark:bg-black/50 w-10 h-10 rounded-full"
-               onPress={() => (onBack ? onBack() : navigation.goBack())}
-               actionDelay={NAV_ACTION_DELAY}
-               accessibilityRole="button"
-               accessibilityLabel="Go back"
-            >
-               <MaterialIcons
-                  name="arrow-back-ios-new"
-                  size={22}
-                  color={isDark ? colors.white : colors.black}
-               />
-            </GlassButton>
+            {SHOW_BACK ? (
+               <GlassButton
+                  className="flex items-center justify-center bg-white/60 dark:bg-black/50 w-10 h-10 rounded-full"
+                  onPress={() => (onBack ? onBack() : navigation.goBack())}
+                  actionDelay={NAV_ACTION_DELAY}
+                  accessibilityRole="button"
+                  accessibilityLabel="Go back"
+               >
+                  <MaterialIcons
+                     name="arrow-back-ios-new"
+                     size={22}
+                     color={isDark ? colors.white : colors.black}
+                  />
+               </GlassButton>
+            ) : (
+               <View />
+            )}
             {onShare ? (
                <GlassButton
                   className="flex items-center justify-center bg-white/60 dark:bg-black/50 w-10 h-10 rounded-full"
