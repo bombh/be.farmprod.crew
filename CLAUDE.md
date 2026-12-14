@@ -81,7 +81,7 @@ Custom font: `PermanentMarker-Regular`.
 - No global state management — local state + props + navigation params
 - `useTransitionEnd` hook delays heavy renders (maps) until screen transitions complete
 - Work detail previous / next ("filmstrip", `hooks/useWorkFilmstrip.tsx`): the Works list publishes its shown works (filter applied) through `lib/worksNav.ts`; the detail keeps the shown work as local state (no route change) and, on back, the list scrolls to that work's card so the reverse zoom lands on it
-- Tour point sheet previous / next ("Pellicule cascade", `hooks/useTourFilmstrip.tsx`): same filmstrip motion for the photo, the black text block slides down out of the sheet and back up with its lines cascading in; the map camera follows through `MapHandle.focusPoint`
+- Tour point sheet previous / next ("Pellicule cascade", `hooks/useTourFilmstrip.tsx`): same filmstrip motion for the photo, the black text block slides down out of the sheet and back up with its lines cascading in; the map camera follows through `MapHandle.focusPoint`. Both filmstrips share their sizes, timings and swipe maths in `lib/filmstrip.ts`
 - Console statements are stripped in production via `babel-plugin-transform-remove-console`
 - Portrait-only orientation
 - Custom deep link scheme: `farmprod://`

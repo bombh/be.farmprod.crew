@@ -20,7 +20,8 @@
  * thumbnail and that render are done.
  * Reduced motion: no filmstrip and no gesture, the header and the text fade out and in.
  *
- * Geometry (thumbnail size, stride...) depends on the screen width: filmGeometry, shared with the component.
+ * Geometry (thumbnail size, stride...) depends on the screen width: filmGeometry, shared with the component. Sizes,
+ * timings and swipe maths of the strip are shared with the tour sheet filmstrip (lib/filmstrip.ts).
  */
 
 import { useCallback, useEffect, useMemo, useRef } from "react" // Stable worklets and callbacks, latest callbacks
@@ -43,33 +44,23 @@ import {
 import type { AnimatedRef, SharedValue } from "react-native-reanimated" // Types of the scroll view ref, values
 import type Animated from "react-native-reanimated" // Type of Animated.ScrollView
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets" // UI thread <-> JS thread calls
+// Shared filmstrip sizes, timings, curves and swipe maths
+import {
+   CANCEL_SPRING,
+   dragStrip,
+   EASE_OUT,
+   EXPAND_AT,
+   EXPAND_MS,
+   PAN_ACTIVATION,
+   releaseStrip,
+   SHRINK_DRAG_MS,
+   SHRINK_EASING,
+   SHRINK_MS,
+   SLIDE_DELAY,
+   SLIDE_SPRING,
+   stripGeometry,
+} from "@/src/lib/filmstrip"
 
-// Thumbnail width, as a fraction of the screen width
-const THUMB_WIDTH = 0.4
-// Distance between two thumbnails, as a fraction of the screen width
-const THUMB_STRIDE = 0.46
-// Thumbnail height / width
-const THUMB_RATIO = 0.74
-// The centered thumbnail is this much bigger
-const CENTER_GROW = 0.14
-// Corner radius of a thumbnail (px)
-const THUMB_RADIUS = 10
-
-// Shrink of the header (ms), shorter when the finger already shrank it
-const SHRINK_MS = 240
-const SHRINK_DRAG_MS = 160
-// The strip starts sliding a bit after the shrink starts (ms)
-const SLIDE_DELAY = 90
-// Slide of the strip (index units): a lively spring with a small overshoot
-const SLIDE_SPRING = { stiffness: 190, damping: 19, mass: 1 }
-// Back to the current work when a swipe is not far / fast enough
-const CANCEL_SPRING = { stiffness: 260, damping: 26, mass: 1 }
-// Growth of the new thumbnail into the header (ms), starts when the strip is this close to the target (index units)
-const EXPAND_MS = 300
-const EXPAND_AT = 0.5
-// Same decelerate curve as the zoom transition
-const EXPAND_EASING = Easing.bezier(0.22, 1, 0.36, 1)
-const SHRINK_EASING = Easing.inOut(Easing.cubic)
 // Text: out (ms), slide up (px); in (ms), slide from below (px)
 const CONTENT_OUT_MS = 200
 const CONTENT_OUT_OFFSET = 16
@@ -80,46 +71,11 @@ const FADE_MS = 180
 // The real header is shown, then the strip removed this many ms later (the header is painted by then)
 const HANDOFF_DELAY = 80
 
-// Pan: px before the gesture starts (horizontal) or fails (vertical: page scroll)
-const PAN_ACTIVATION = 12
-// Finger distance (px) at which the header is fully shrunk
-const SHRINK_DISTANCE = 120
-// Movement kept past the first / last work
-const END_RESISTANCE = 0.35
-// Release: the velocity (px/s) projects the position this many seconds ahead
-const FLING_PROJECTION = 0.12
-// Max spring velocity at release (index units / s)
-const MAX_VELOCITY = 8
-
 // Geometry of the strip for a screen width and a header height
-export const filmGeometry = (width: number, headerHeight: number) => {
-   const thumbWidth = width * THUMB_WIDTH
-   const thumbHeight = thumbWidth * THUMB_RATIO
-   return {
-      width,
-      headerHeight,
-      thumbWidth,
-      thumbHeight,
-      stride: width * THUMB_STRIDE,
-      centerGrow: CENTER_GROW,
-      radius: THUMB_RADIUS,
-   }
-}
+export const filmGeometry = (width: number, headerHeight: number) => ({ ...stripGeometry(width), headerHeight })
 
 // Geometry type (props of the component)
 export type FilmGeometry = ReturnType<typeof filmGeometry>
-
-// Linear interpolation (worklet)
-const lerp = (from: number, to: number, t: number) => {
-   "worklet"
-   return from + (to - from) * t
-}
-
-// Clamps a number (worklet)
-const clamp = (value: number, min: number, max: number) => {
-   "worklet"
-   return Math.min(max, Math.max(min, value))
-}
 
 // Options of the hook
 interface FilmstripOptions {
@@ -177,12 +133,6 @@ const useFilmPan = ({
    const { busy, dragging, f, p, filmY, filmShown, headerHidden, contentOut, direction, current, lastIndex, scrollY } =
       values
    return useMemo(() => {
-      const { width, stride } = geometry
-      // Strip stride for a shrink progress: a full screen width at 0, the thumbnail stride at 1
-      const strideAt = (shrink: number) => {
-         "worklet"
-         return lerp(width, stride, shrink)
-      }
       const pan = Gesture.Pan()
          .enabled(enabled)
          .activeOffsetX([-PAN_ACTIVATION, PAN_ACTIVATION])
@@ -199,29 +149,24 @@ const useFilmPan = ({
          })
          .onUpdate((event) => {
             if (!dragging.get()) return
-            const from = current.get()
-            let distance = event.translationX
-            // Nothing before the first / after the last work: the strip resists
-            if ((from <= 0 && distance > 0) || (from >= lastIndex.get() && distance < 0)) distance *= END_RESISTANCE
-            const x = Math.min(1, Math.abs(distance) / SHRINK_DISTANCE)
-            const shrink = 1 - (1 - x) * (1 - x)
-            p.set(shrink)
-            f.set(from - distance / strideAt(shrink))
-            contentOut.set(shrink * 0.8)
-            direction.set(distance < 0 ? 1 : -1)
+            const drag = dragStrip(geometry, event.translationX, current.get(), lastIndex.get())
+            p.set(drag.shrink)
+            f.set(drag.f)
+            contentOut.set(drag.shrink * 0.8)
+            direction.set(event.translationX < 0 ? 1 : -1)
          })
          .onEnd((event) => {
             if (!dragging.get()) return
             dragging.set(0)
             const from = current.get()
-            const towardEnd =
-               (from <= 0 && event.translationX > 0) || (from >= lastIndex.get() && event.translationX < 0)
-            // Nearest work after projecting the velocity, one work at most per swipe
-            const projected = from - (event.translationX + event.velocityX * FLING_PROJECTION) / stride
-            const to = towardEnd
-               ? from
-               : clamp(Math.round(projected), Math.max(0, from - 1), Math.min(lastIndex.get(), from + 1))
-            const v0 = clamp(-event.velocityX / strideAt(p.get()), -MAX_VELOCITY, MAX_VELOCITY)
+            const { to, v0 } = releaseStrip(
+               geometry,
+               event.translationX,
+               event.velocityX,
+               from,
+               lastIndex.get(),
+               p.get(),
+            )
             if (to === from) cancel(v0)
             else commit(to, v0, true)
          })
@@ -390,7 +335,7 @@ const useWorkFilmstrip = ({
          f.set(withSpring(current.get(), { ...CANCEL_SPRING, velocity: v0 }))
          contentOut.set(withTiming(0, { duration: CONTENT_OUT_MS, easing: Easing.out(Easing.cubic) }))
          p.set(
-            withTiming(0, { duration: EXPAND_MS, easing: EXPAND_EASING }, (finished) => {
+            withTiming(0, { duration: EXPAND_MS, easing: EASE_OUT }, (finished) => {
                if (finished) finish(false)
             }),
          )
@@ -417,14 +362,15 @@ const useWorkFilmstrip = ({
    ])
 
    // Near the target, the centered thumbnail grows back into the header
+   const { partDone } = worklets
    useAnimatedReaction(
       () => f.get(),
       (value) => {
          if (!expandPending.get() || Math.abs(target.get() - value) >= EXPAND_AT) return
          expandPending.set(0)
          p.set(
-            withTiming(0, { duration: EXPAND_MS, easing: EXPAND_EASING }, (finished) => {
-               if (finished) worklets.partDone()
+            withTiming(0, { duration: EXPAND_MS, easing: EASE_OUT }, (finished) => {
+               if (finished) partDone()
             }),
          )
       },
@@ -451,8 +397,8 @@ const useWorkFilmstrip = ({
             easing: Easing.out(Easing.cubic),
          }),
       )
-      scheduleOnUI(worklets.partDone)
-   }, [contentOut, contentIn, reduceMotion, worklets])
+      scheduleOnUI(partDone)
+   }, [contentOut, contentIn, reduceMotion, partDone])
 
    // JS: a transition or a swipe is running
    const isBusy = useCallback(() => busy.get() === 1, [busy])

@@ -8,34 +8,31 @@
  * Props: count (points), active (shown point).
  */
 
-import { useEffect } from "react" // Animates the segment when its state changes
+import { memo, useEffect } from "react" // Segments re-rendered only when their state changes, animations
 import { View } from "react-native" // Row of segments
 import Animated, {
-   Easing,
    useAnimatedStyle,
    useReducedMotion,
    useSharedValue,
    withSpring,
    withTiming,
-} from "react-native-reanimated" // Animated views, styles, values, animations
+} from "react-native-reanimated" // Animated views, styles, reduced motion setting, values, animations
+import { EASE_OUT } from "@/src/lib/filmstrip" // Same decelerate curve as the photos
 
 // Fill of a segment (ms)
 const FILL_MS = 480
-const FILL_EASING = Easing.bezier(0.22, 1, 0.36, 1)
 // Thickness of the shown point's segment: spring with a small overshoot
 const CURRENT_SCALE = 2
 const CURRENT_SPRING = { damping: 12, stiffness: 300 }
 
-// One segment: filled (`on`), thicker (`current`)
-const Segment = ({ on, current }: { on: boolean; current: boolean }) => {
-   // OS setting "reduce motion"
-   const reduceMotion = useReducedMotion()
+// One segment: filled (`on`), thicker (`current`); reduceMotion: changes without animation
+const Segment = memo(({ on, current, reduceMotion }: { on: boolean; current: boolean; reduceMotion: boolean }) => {
    // Fill 0 -> 1 and thickness 1 -> CURRENT_SCALE
    const fill = useSharedValue(on ? 1 : 0)
    const thickness = useSharedValue(current ? CURRENT_SCALE : 1)
 
    useEffect(() => {
-      fill.set(reduceMotion ? (on ? 1 : 0) : withTiming(on ? 1 : 0, { duration: FILL_MS, easing: FILL_EASING }))
+      fill.set(reduceMotion ? (on ? 1 : 0) : withTiming(on ? 1 : 0, { duration: FILL_MS, easing: EASE_OUT }))
    }, [on, reduceMotion, fill])
    useEffect(() => {
       const to = current ? CURRENT_SCALE : 1
@@ -56,25 +53,32 @@ const Segment = ({ on, current }: { on: boolean; current: boolean }) => {
          />
       </Animated.View>
    )
-}
+})
+
+Segment.displayName = "Segment"
 
 // See header
-const TourProgress = ({ count, active }: { count: number; active: number }) => (
-   <View
-      pointerEvents="none"
-      className="absolute bottom-6 left-4 right-4 h-2 flex-row items-center gap-[2px]"
-      accessible
-      accessibilityRole="progressbar"
-      accessibilityLabel={`Artwork ${active + 1} of ${count}`}
-   >
-      {Array.from({ length: count }, (_, index) => (
-         <Segment
-            key={index}
-            on={index <= active}
-            current={index === active}
-         />
-      ))}
-   </View>
-)
+const TourProgress = ({ count, active }: { count: number; active: number }) => {
+   // OS setting "reduce motion"
+   const reduceMotion = useReducedMotion()
+   return (
+      <View
+         pointerEvents="none"
+         className="absolute bottom-6 left-4 right-4 h-2 flex-row items-center gap-[2px]"
+         accessible
+         accessibilityRole="progressbar"
+         accessibilityLabel={`Artwork ${active + 1} of ${count}`}
+      >
+         {Array.from({ length: count }, (_, index) => (
+            <Segment
+               key={index}
+               on={index <= active}
+               current={index === active}
+               reduceMotion={reduceMotion}
+            />
+         ))}
+      </View>
+   )
+}
 
 export default TourProgress

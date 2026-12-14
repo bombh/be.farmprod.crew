@@ -9,18 +9,21 @@
  * 1. the photo shrinks into a thumbnail of a filmstrip where the neighbor points are visible (p: 0 -> 1), the lines
  *    of the black block leave upward one after the other (outT), then the block slides down out of the sheet (blockY);
  * 2. the strip slides by one thumbnail with a spring (f, the centered point, as a fractional index of the tour);
- * 3. once the block is out, the JS shows the new point in it (onSwap); close to the target, the new centered thumbnail
- *    grows back into the photo (p: 1 -> 0);
+ * 3. once the block is out, the JS shows the new point in it (`shown`); close to the target, the new centered
+ *    thumbnail grows back into the photo (p: 1 -> 0);
  * 4. when both are done, the block comes back up and its new lines come in from below one after the other, with a
  *    small bounce (inT).
- * The JS is told the target point as soon as the transition starts (onActive: map camera, progress bar, chevrons).
+ * The JS is told the target point as soon as the transition starts (`active`: progress bar, chevrons, photos window;
+ * onIndexChange: map camera).
  * With a finger on the sheet (gesture): the photo shrinks and the block goes down as the finger moves, the strip
  * follows the finger (resistance at the ends), and on release it snaps to the nearest point (velocity projected)
  * or back.
  * Reduced motion: no filmstrip and no gesture, the point is swapped at once.
+ * Sizes, timings and swipe maths of the strip are shared with the Works filmstrip (lib/filmstrip.ts).
  */
 
-import { useCallback, useEffect, useMemo, useRef } from "react" // Stable worklets and callbacks, latest callbacks
+// Stable worklets and callbacks, latest callback, points shown by the transition
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Gesture } from "react-native-gesture-handler" // Horizontal pan on the sheet
 // Reanimated: easing, cancel, reduced motion setting, reactions, values, animations
 import {
@@ -35,36 +38,27 @@ import {
 } from "react-native-reanimated"
 import type { SharedValue } from "react-native-reanimated" // Types of the shared values
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets" // UI thread <-> JS thread calls
+// Shared filmstrip sizes, timings, curves and swipe maths
+import {
+   CANCEL_SPRING,
+   dragStrip,
+   EASE_OUT,
+   EXPAND_AT,
+   EXPAND_MS,
+   PAN_ACTIVATION,
+   releaseStrip,
+   SHRINK_DRAG_MS,
+   SHRINK_EASING,
+   SHRINK_MS,
+   SLIDE_DELAY,
+   SLIDE_SPRING,
+   stripGeometry,
+} from "@/src/lib/filmstrip"
 
-// Thumbnail width, as a fraction of the sheet width
-const THUMB_WIDTH = 0.4
-// Distance between two thumbnails, as a fraction of the sheet width
-const THUMB_STRIDE = 0.46
-// Thumbnail height / width
-const THUMB_RATIO = 0.74
-// The centered thumbnail is this much bigger
-const CENTER_GROW = 0.14
-// Corner radius of a thumbnail (px)
-const THUMB_RADIUS = 10
 // Vertical center of the strip, as a fraction of the sheet height
 const STRIP_CENTER = 0.46
-
-// Shrink of the photo (ms), shorter when the finger already shrank it
-const SHRINK_MS = 240
-const SHRINK_DRAG_MS = 160
-// The strip starts sliding a bit after the shrink starts (ms)
-const SLIDE_DELAY = 90
-// Slide of the strip (index units): a lively spring with a small overshoot
-const SLIDE_SPRING = { stiffness: 190, damping: 19, mass: 1 }
-// Back to the current point when a swipe is not far / fast enough
-const CANCEL_SPRING = { stiffness: 260, damping: 26, mass: 1 }
-// Growth of the new thumbnail into the photo (ms), starts when the strip is this close to the target (index units)
-const EXPAND_MS = 300
-const EXPAND_AT = 0.5
-// Decelerate curve (growth, block coming back), accelerate curve (block leaving)
-const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1)
+// Accelerate curve (block leaving)
 const EASE_IN = Easing.bezier(0.55, 0, 0.85, 0.35)
-const SHRINK_EASING = Easing.inOut(Easing.cubic)
 
 // Black block: leaves after this delay (ms), in this time (button / finger), comes back in this time
 const DROP_DELAY = 90
@@ -87,48 +81,17 @@ export const LINE_IN_OFFSET = 26
 const MAX_LINES = 5
 // Whole timelines of the lines (ms)
 const LINES_OUT_TOTAL = LINE_OUT_STAGGER * (MAX_LINES - 1) + LINE_OUT_MS
-export const LINES_IN_TOTAL = LINE_IN_DELAY + LINE_IN_STAGGER * (MAX_LINES - 1) + LINE_IN_MS
-
-// Pan: px before the gesture starts (horizontal) or fails (vertical: the sheet is dragged down)
-export const PAN_ACTIVATION = 12
-// Finger distance (px) at which the photo is fully shrunk
-const SHRINK_DISTANCE = 120
-// Movement kept past the first / last point
-const END_RESISTANCE = 0.35
-// Release: the velocity (px/s) projects the position this many seconds ahead
-const FLING_PROJECTION = 0.12
-// Max spring velocity at release (index units / s)
-const MAX_VELOCITY = 8
+const LINES_IN_TOTAL = LINE_IN_DELAY + LINE_IN_STAGGER * (MAX_LINES - 1) + LINE_IN_MS
 
 // Geometry of the strip for the sheet size
-export const tourFilmGeometry = (width: number, height: number) => {
-   const thumbWidth = width * THUMB_WIDTH
-   return {
-      width,
-      height,
-      thumbWidth,
-      thumbHeight: thumbWidth * THUMB_RATIO,
-      stride: width * THUMB_STRIDE,
-      centerGrow: CENTER_GROW,
-      radius: THUMB_RADIUS,
-      centerY: height * STRIP_CENTER,
-   }
-}
+const tourFilmGeometry = (width: number, height: number) => ({
+   ...stripGeometry(width),
+   height,
+   centerY: height * STRIP_CENTER,
+})
 
 // Geometry type (props of the component)
 export type TourFilmGeometry = ReturnType<typeof tourFilmGeometry>
-
-// Linear interpolation (worklet)
-const lerp = (from: number, to: number, t: number) => {
-   "worklet"
-   return from + (to - from) * t
-}
-
-// Clamps a number (worklet)
-const clamp = (value: number, min: number, max: number) => {
-   "worklet"
-   return Math.min(max, Math.max(min, value))
-}
 
 // Linear timing of a timeline value (ms units)
 const timeline = (to: number) => {
@@ -145,10 +108,8 @@ interface TourFilmstripOptions {
    // Sheet content size
    width: number
    height: number
-   // JS: the transition goes to this point (map camera, progress bar, chevrons)
-   onActive: (index: number) => void
-   // JS: show this point in the block (it is out of the sheet)
-   onSwap: (index: number) => void
+   // JS: the transition goes to this point (map camera)
+   onIndexChange?: (index: number) => void
 }
 
 // Shared values driven by the pan
@@ -179,58 +140,49 @@ const useTourPan = ({
    cancel: (v0: number) => void
 }) => {
    const { busy, dragging, f, p, blockY, blockHeight, current, lastIndex } = values
-   return useMemo(() => {
-      const { width, stride } = geometry
-      // Strip stride for a shrink progress: a full sheet width at 0, the thumbnail stride at 1
-      const strideAt = (shrink: number) => {
-         "worklet"
-         return lerp(width, stride, shrink)
-      }
-      return Gesture.Pan()
-         .enabled(enabled)
-         .activeOffsetX([-PAN_ACTIVATION, PAN_ACTIVATION])
-         .failOffsetY([-PAN_ACTIVATION, PAN_ACTIVATION])
-         .onStart(() => {
-            if (busy.get()) return
-            busy.set(1)
-            dragging.set(1)
-            cancelAnimation(f)
-            cancelAnimation(blockY)
-            f.set(current.get())
-         })
-         .onUpdate((event) => {
-            if (!dragging.get()) return
-            const from = current.get()
-            let distance = event.translationX
-            // Nothing before the first / after the last point: the strip resists
-            if ((from <= 0 && distance > 0) || (from >= lastIndex.get() && distance < 0)) distance *= END_RESISTANCE
-            const x = Math.min(1, Math.abs(distance) / SHRINK_DISTANCE)
-            const shrink = 1 - (1 - x) * (1 - x)
-            p.set(shrink)
-            f.set(from - distance / strideAt(shrink))
-            // The block goes down as the photo shrinks
-            blockY.set(shrink * (blockHeight.get() + DROP_MARGIN))
-         })
-         .onEnd((event) => {
-            if (!dragging.get()) return
-            dragging.set(0)
-            const from = current.get()
-            const towardEnd =
-               (from <= 0 && event.translationX > 0) || (from >= lastIndex.get() && event.translationX < 0)
-            // Nearest point after projecting the velocity, one point at most per swipe
-            const projected = from - (event.translationX + event.velocityX * FLING_PROJECTION) / stride
-            const to = towardEnd
-               ? from
-               : clamp(Math.round(projected), Math.max(0, from - 1), Math.min(lastIndex.get(), from + 1))
-            const v0 = clamp(-event.velocityX / strideAt(p.get()), -MAX_VELOCITY, MAX_VELOCITY)
-            if (to === from) cancel(v0)
-            else commit(to, v0, true)
-         })
-   }, [geometry, enabled, commit, cancel, busy, dragging, f, p, blockY, blockHeight, current, lastIndex])
+   return useMemo(
+      () =>
+         Gesture.Pan()
+            .enabled(enabled)
+            .activeOffsetX([-PAN_ACTIVATION, PAN_ACTIVATION])
+            .failOffsetY([-PAN_ACTIVATION, PAN_ACTIVATION])
+            .onStart(() => {
+               if (busy.get()) return
+               busy.set(1)
+               dragging.set(1)
+               cancelAnimation(f)
+               cancelAnimation(blockY)
+               f.set(current.get())
+            })
+            .onUpdate((event) => {
+               if (!dragging.get()) return
+               const drag = dragStrip(geometry, event.translationX, current.get(), lastIndex.get())
+               p.set(drag.shrink)
+               f.set(drag.f)
+               // The block goes down as the photo shrinks
+               blockY.set(drag.shrink * (blockHeight.get() + DROP_MARGIN))
+            })
+            .onEnd((event) => {
+               if (!dragging.get()) return
+               dragging.set(0)
+               const from = current.get()
+               const { to, v0 } = releaseStrip(
+                  geometry,
+                  event.translationX,
+                  event.velocityX,
+                  from,
+                  lastIndex.get(),
+                  p.get(),
+               )
+               if (to === from) cancel(v0)
+               else commit(to, v0, true)
+            }),
+      [geometry, enabled, commit, cancel, busy, dragging, f, p, blockY, blockHeight, current, lastIndex],
+   )
 }
 
 // See header
-const useTourFilmstrip = ({ index, count, width, height, onActive, onSwap }: TourFilmstripOptions) => {
+const useTourFilmstrip = ({ index, count, width, height, onIndexChange }: TourFilmstripOptions) => {
    // Strip geometry
    const geometry = useMemo(() => tourFilmGeometry(width, height), [width, height])
    // OS setting "reduce motion"
@@ -250,8 +202,7 @@ const useTourFilmstrip = ({ index, count, width, height, onActive, onSwap }: Tou
    const busy = useSharedValue(0)
    // A finger drives the strip
    const dragging = useSharedValue(0)
-   // Point the strip goes to, current point, last index (read by the worklets)
-   const target = useSharedValue(index)
+   // Point the strip goes to (current from the start of the transition), last index (read by the worklets)
    const current = useSharedValue(index)
    const lastIndex = useSharedValue(count - 1)
    // The thumbnail must grow when the strip gets close to the target
@@ -259,13 +210,19 @@ const useTourFilmstrip = ({ index, count, width, height, onActive, onSwap }: Tou
    // Parts done before the block comes back: thumbnail growing + new point rendered in the block
    const partsDone = useSharedValue(0)
 
-   // Latest JS callbacks, called through stable wrappers (the worklets keep the wrappers)
-   const callbacks = useRef({ onActive, onSwap })
+   // Point the transition goes to (progress bar, chevrons, photos window) and point shown in the block
+   const [active, setActive] = useState(index)
+   const [shown, setShown] = useState(index)
+
+   // Latest onIndexChange, called through a stable wrapper (the worklets keep the wrapper)
+   const indexChange = useRef(onIndexChange)
    useEffect(() => {
-      callbacks.current = { onActive, onSwap }
+      indexChange.current = onIndexChange
    })
-   const activeJS = useCallback((to: number) => callbacks.current.onActive(to), [])
-   const swapJS = useCallback((to: number) => callbacks.current.onSwap(to), [])
+   const activeJS = useCallback((to: number) => {
+      setActive(to)
+      indexChange.current?.(to)
+   }, [])
 
    // The tour changed: keep the worklets in sync
    useEffect(() => {
@@ -296,15 +253,14 @@ const useTourFilmstrip = ({ index, count, width, height, onActive, onSwap }: Tou
       const commit = (to: number, v0: number, fromDrag: boolean) => {
          "worklet"
          busy.set(1)
-         target.set(to)
          current.set(to)
          partsDone.set(0)
          scheduleOnRN(activeJS, to)
 
-         // Reduced motion: no strip, the point is swapped at once (markSwapRendered ends it)
+         // Reduced motion: no strip, the point is swapped at once (its render ends the transition)
          if (reduceMotion) {
             f.set(to)
-            scheduleOnRN(swapJS, to)
+            scheduleOnRN(setShown, to)
             return
          }
 
@@ -318,7 +274,7 @@ const useTourFilmstrip = ({ index, count, width, height, onActive, onSwap }: Tou
                   blockHeight.get() + DROP_MARGIN,
                   { duration: fromDrag ? DROP_DRAG_MS : DROP_MS, easing: EASE_IN },
                   (finished) => {
-                     if (finished) scheduleOnRN(swapJS, to)
+                     if (finished) scheduleOnRN(setShown, to)
                   },
                ),
             ),
@@ -341,31 +297,17 @@ const useTourFilmstrip = ({ index, count, width, height, onActive, onSwap }: Tou
       }
 
       return { commit, cancel, partDone }
-   }, [
-      reduceMotion,
-      activeJS,
-      swapJS,
-      f,
-      p,
-      blockY,
-      blockHeight,
-      outT,
-      inT,
-      busy,
-      target,
-      current,
-      expandPending,
-      partsDone,
-   ])
+   }, [reduceMotion, activeJS, f, p, blockY, blockHeight, outT, inT, busy, current, expandPending, partsDone])
 
    // Near the target, the centered thumbnail grows back into the photo
+   const { partDone } = worklets
    useAnimatedReaction(
       () => f.get(),
       (value) => {
-         if (!expandPending.get() || Math.abs(target.get() - value) >= EXPAND_AT) return
+         if (!expandPending.get() || Math.abs(current.get() - value) >= EXPAND_AT) return
          expandPending.set(0)
          p.set(withTiming(0, { duration: EXPAND_MS, easing: EASE_OUT }))
-         worklets.partDone()
+         partDone()
       },
    )
 
@@ -380,14 +322,14 @@ const useTourFilmstrip = ({ index, count, width, height, onActive, onSwap }: Tou
       [count, busy, worklets],
    )
 
-   // JS: the new point is rendered in the block, the block can come back
-   const markSwapRendered = useCallback(() => {
-      if (reduceMotion) {
-         busy.set(0)
-         return
-      }
-      scheduleOnUI(worklets.partDone)
-   }, [reduceMotion, busy, worklets])
+   // The new point is rendered in the block (hidden out of the sheet): it can come back
+   const renderedShown = useRef(index)
+   useEffect(() => {
+      if (renderedShown.current === shown) return
+      renderedShown.current = shown
+      if (reduceMotion) busy.set(0)
+      else scheduleOnUI(partDone)
+   }, [shown, reduceMotion, busy, partDone])
 
    // Swipe on the sheet (see header); disabled with reduced motion or a single point
    const gesture = useTourPan({
@@ -398,7 +340,7 @@ const useTourFilmstrip = ({ index, count, width, height, onActive, onSwap }: Tou
       cancel: worklets.cancel,
    })
 
-   return { geometry, f, p, blockY, blockHeight, outT, inT, goTo, gesture, markSwapRendered }
+   return { geometry, f, p, blockY, blockHeight, outT, inT, active, shown, goTo, gesture }
 }
 
 export default useTourFilmstrip

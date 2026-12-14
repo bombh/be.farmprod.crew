@@ -4,19 +4,20 @@
  * Highlight of the tour point shown in the sheet (components/map/MapModal.tsx), drawn by components/map/Map.tsx in
  * place of the native pin of that point (hidden meanwhile: the legacy iOS pin is not drawn exactly on its coordinate,
  * this one is): a bigger pin of the group color (MapMarker.tsx `pinColor`), in front of the others,
- * which pops up from its tip with a bounce once the camera has arrived, then a ring pulses around its tip.
+ * which pops up from its tip with a bounce once the camera has (nearly) arrived (`delay`), then a ring pulses around
+ * its tip.
  * The native pins (legacy iOS pins) cannot be resized nor animated, hence this custom marker drawn with views and
  * animated with Reanimated. Map.tsx mounts a new one (key) for each point, so each change plays the pop again.
  *
  * Platforms: on iOS (Apple Maps) a custom marker is a live view, the animation runs as is and the ring pulses for as
- * long as the sheet is open. On Android (Google Maps) a marker is an image of its view: it is redrawn
- * (`tracksViewChanges`) only while it animates, and the ring pulses a few times only.
+ * long as the sheet is open (Apple Maps ignores `tracksViewChanges`). On Android (Google Maps) a marker is an image of
+ * its view: it is redrawn (`tracksViewChanges`) only while it animates, and the ring pulses a few times only.
  * Reduced motion: the pin is shown at once, no ring.
  *
- * Props: point (tour point).
+ * Props: point (tour point), delay (ms before the pop: the camera pan of Map.tsx).
  */
 
-import { useEffect, useState } from "react" // Animation start, Android redraw window
+import { memo, useEffect, useMemo, useState } from "react" // Re-render only for its point, start, Android redraw
 import { Platform, View } from "react-native" // Platform (redraw, ring count), pin parts
 import { Marker } from "react-native-maps" // Native map marker with a custom view
 // Reanimated: animated views, easing, reduced motion setting, styles, values, animations
@@ -47,19 +48,21 @@ const HEAD_CENTER_Y = TIP_Y - (HEAD_SIZE * Math.SQRT2) / 2
 const RING_SIZE = 56
 const RING_BORDER = 3
 
-// The pin pops once the camera has (nearly) arrived (map focusPoint: 500 ms)
-const POP_DELAY = 350
+// Placement: iOS moves the view center up so the tip is on the point; Android anchors the view at its tip
+const CENTER_OFFSET = { x: 0, y: VIEW_HEIGHT / 2 - TIP_Y }
+const ANCHOR = { x: 0.5, y: TIP_Y / VIEW_HEIGHT }
+
 // Pop: spring with a visible bounce
 const POP_SPRING = { damping: 9, stiffness: 240, mass: 0.9 }
-// Ring: one pulse (ms), pulses (-1 = as long as shown), starts a bit after the pop
+// Ring: one pulse (ms), pulses (-1 = as long as shown), starts this long after the pop
 const RING_MS = 1400
 const RING_REPEAT = Platform.OS === "android" ? 3 : -1
-const RING_DELAY = POP_DELAY + 150
-// Android: redraw window (ms), the pop and the pulses
-const REDRAW_MS = RING_DELAY + RING_MS * 3 + 200
+const RING_AFTER_POP = 150
+// Android: redraw window after the ring starts (ms): the pulses
+const REDRAW_MS = RING_MS * 3 + 200
 
 // See header
-const ActiveMarker = ({ point }: { point: TourPoint }) => {
+const ActiveMarker = memo(({ point, delay }: { point: TourPoint; delay: number }) => {
    // OS setting "reduce motion"
    const reduceMotion = useReducedMotion()
    // Pin scale (0 -> 1 with a bounce) and ring progress (0 -> 1 per pulse)
@@ -67,21 +70,25 @@ const ActiveMarker = ({ point }: { point: TourPoint }) => {
    const ring = useSharedValue(0)
    // Android: the marker image follows the view while it animates
    const [isTracking, setTracking] = useState(true)
+   // Position of the point
+   const coordinate = useMemo(() => ({ latitude: point.geo.lat, longitude: point.geo.lng }), [point])
 
    // Pop then pulses, once per mounted point
    useEffect(() => {
+      const ringDelay = delay + RING_AFTER_POP
       if (!reduceMotion) {
-         scale.set(withDelay(POP_DELAY, withSpring(1, POP_SPRING)))
+         scale.set(withDelay(delay, withSpring(1, POP_SPRING)))
          ring.set(
             withDelay(
-               RING_DELAY,
+               ringDelay,
                withRepeat(withTiming(1, { duration: RING_MS, easing: Easing.out(Easing.cubic) }), RING_REPEAT, false),
             ),
          )
       }
-      const timer = setTimeout(() => setTracking(false), reduceMotion ? 200 : REDRAW_MS)
+      if (Platform.OS !== "android") return
+      const timer = setTimeout(() => setTracking(false), reduceMotion ? 200 : ringDelay + REDRAW_MS)
       return () => clearTimeout(timer)
-   }, [reduceMotion, scale, ring])
+   }, [delay, reduceMotion, scale, ring])
 
    // Pin grows from its tip
    const pinStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }))
@@ -95,10 +102,9 @@ const ActiveMarker = ({ point }: { point: TourPoint }) => {
 
    return (
       <Marker
-         coordinate={{ latitude: point.geo.lat, longitude: point.geo.lng }}
-         // iOS: the view center is moved up so the tip is on the point; Android: the tip is the anchor
-         centerOffset={{ x: 0, y: VIEW_HEIGHT / 2 - TIP_Y }}
-         anchor={{ x: 0.5, y: TIP_Y / VIEW_HEIGHT }}
+         coordinate={coordinate}
+         centerOffset={CENTER_OFFSET}
+         anchor={ANCHOR}
          tracksViewChanges={isTracking}
          tappable={false}
          zIndex={1000}
@@ -155,6 +161,8 @@ const ActiveMarker = ({ point }: { point: TourPoint }) => {
          </View>
       </Marker>
    )
-}
+})
+
+ActiveMarker.displayName = "ActiveMarker"
 
 export default ActiveMarker

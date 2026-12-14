@@ -14,8 +14,9 @@
  *
  * Previous / next ("Pellicule cascade", hooks/useTourFilmstrip.tsx), in the order of the tour JSON: white chevrons in
  * the black block, or a horizontal swipe on the sheet. The photo shrinks into a filmstrip of the neighbor points that
- * slides to the new one and grows back (the sheet has no background: the dimmed map shows around the thumbnails); the lines of the block leave upward, the block goes down out of the sheet and
- * comes back up with the new point, its lines coming in from below one after the other with a small bounce.
+ * slides to the new one and grows back (the sheet has no background: the dimmed map shows around the thumbnails); the
+ * lines of the block leave upward, the block goes down out of the sheet and comes back up with the new point, its
+ * lines coming in from below one after the other with a small bounce.
  * `onIndexChange` tells the screen the new point as soon as the transition starts (the map follows).
  * The sheet opens at one snap point (75% of the screen), can be dragged down to close (onClose; its pan fails on a
  * horizontal move so the swipe is ours), and has a backdrop that blocks touches behind it.
@@ -26,12 +27,12 @@
 // Layout; Platform.select for the maps URL scheme; Linking opens the maps app; layout event type; screen size
 import { View, Text, Pressable, Platform, Linking, useWindowDimensions } from "react-native"
 import type { LayoutChangeEvent } from "react-native"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react" // Snap points, renderers, local state
+import { useCallback, useState } from "react" // Renderers, handlers, local state
 import type { ReactNode } from "react" // Children of a line
 import BottomSheet, { BottomSheetBackdrop } from "@gorhom/bottom-sheet" // Sheet and its dimmed backdrop
 import type { BottomSheetBackdropProps } from "@gorhom/bottom-sheet" // Props given to the backdrop renderer
 import { GestureDetector } from "react-native-gesture-handler" // Previous / next swipe
-import Animated, { Easing, useAnimatedStyle } from "react-native-reanimated" // Block and lines
+import Animated, { clamp, Easing, useAnimatedStyle } from "react-native-reanimated" // Block and lines
 import type { SharedValue } from "react-native-reanimated" // Timelines of the lines
 import { Image } from "expo-image" // Group logo
 import FontAwesome6 from "@react-native-vector-icons/fontawesome6" // Walking icons
@@ -47,8 +48,8 @@ import useTourFilmstrip, {
    LINE_OUT_MS,
    LINE_OUT_OFFSET,
    LINE_OUT_STAGGER,
-   PAN_ACTIVATION,
 } from "@/src/hooks/useTourFilmstrip" // Previous / next transition
+import { PAN_ACTIVATION } from "@/src/lib/filmstrip" // Swipe threshold (the sheet pan gives way to it)
 import TourFilmstrip from "./TourFilmstrip" // Photos (filmstrip)
 import TourProgress from "./TourProgress" // Progress bar
 
@@ -57,8 +58,12 @@ const logo_fresh = require("@/assets/images/logo_fresh.png")
 // Logo of the "kosmo12" and "kosmo15" groups
 const logo_kosmo = require("@/assets/images/logo_kosmo.png")
 
-// Snap point of the sheet (fraction of the screen height)
-const SHEET_RATIO = 0.75
+// Snap point of the sheet (fraction of the screen height; tours/detail.tsx centers the map above it)
+export const SHEET_RATIO = 0.75
+const SNAP_POINTS = [`${SHEET_RATIO * 100}%`]
+// Sheet: no background (see the render), its pan fails on a horizontal move (the swipe is ours)
+const SHEET_BACKGROUND = { backgroundColor: "transparent" }
+const SHEET_PAN_OFFSETS = [-PAN_ACTIVATION, PAN_ACTIVATION]
 // Chevron touch area and icon size (px), as the Works previous / next
 const CHEVRON_SIZE = 44
 const CHEVRON_ICON = 32
@@ -95,8 +100,8 @@ const CascadeLine = ({
    children: ReactNode
 }) => {
    const style = useAnimatedStyle(() => {
-      const out = lineOutEasing(Math.min(1, Math.max(0, (outT.get() - rank * LINE_OUT_STAGGER) / LINE_OUT_MS)))
-      const arrival = Math.min(1, Math.max(0, (inT.get() - LINE_IN_DELAY - rank * LINE_IN_STAGGER) / LINE_IN_MS))
+      const out = lineOutEasing(clamp((outT.get() - rank * LINE_OUT_STAGGER) / LINE_OUT_MS, 0, 1))
+      const arrival = clamp((inT.get() - LINE_IN_DELAY - rank * LINE_IN_STAGGER) / LINE_IN_MS, 0, 1)
       const bounce = lineInEasing(arrival)
       return {
          opacity: (1 - out) * Math.min(1, bounce),
@@ -147,46 +152,22 @@ const MapModal = ({
    // User position; without it the distance is not shown
    userLocation?: Coordinates | null
 }) => {
-   // Single snap point: the sheet takes 75% of the screen height
-   const snapPoints = useMemo(() => [`${SHEET_RATIO * 100}%`], [])
    // Screen size: first estimate of the sheet content size (replaced by its layout)
    const window = useWindowDimensions()
    const [size, setSize] = useState({ width: window.width, height: window.height * SHEET_RATIO })
 
-   // Point the transition goes to (progress bar, chevrons, photos window) and point shown in the block
-   const [active, setActive] = useState(index)
-   const [shown, setShown] = useState(index)
    // Chevrons: vertical position (centered on the name line)
    const [chevronTop, setChevronTop] = useState(0)
 
-   // Latest onIndexChange (the transition keeps a stable callback)
-   const indexChange = useRef(onIndexChange)
-   useEffect(() => {
-      indexChange.current = onIndexChange
-   })
-   const handleActive = useCallback((to: number) => {
-      setActive(to)
-      indexChange.current?.(to)
-   }, [])
-
-   // Previous / next transition
+   // Previous / next transition: point it goes to (progress bar, chevrons, photos window), point shown in the block
    const film = useTourFilmstrip({
       index,
       count: points.length,
       width: size.width,
       height: size.height,
-      onActive: handleActive,
-      onSwap: setShown,
+      onIndexChange,
    })
-   const { markSwapRendered } = film
-
-   // The new point is rendered in the block (hidden out of the sheet): it can come back
-   const renderedShown = useRef(index)
-   useEffect(() => {
-      if (renderedShown.current === shown) return
-      renderedShown.current = shown
-      markSwapRendered()
-   }, [shown, markSwapRendered])
+   const { active, shown } = film
 
    // Point in the block
    const place = points[shown]
@@ -200,7 +181,7 @@ const MapModal = ({
    const nameRank = logo ? 1 : 0
 
    // Black block: moved down / up by the transition, its height is used to leave the sheet
-   // (only the shared values are read in the worklet: the whole `film` object holds the gesture, which cannot be copied)
+   // (only the shared values are read in the worklet: the `film` object holds the gesture, which cannot be copied)
    const { blockY, blockHeight } = film
    const blockStyle = useAnimatedStyle(() => ({ transform: [{ translateY: blockY.get() }] }))
    const handleBlockLayout = useCallback(
@@ -232,24 +213,33 @@ const MapModal = ({
       [],
    )
 
-   const hasPrevious = active > 0
-   const hasNext = active < points.length - 1
+   // Previous / next chevrons (hidden at the ends of the tour)
+   const chevrons = [
+      { side: "left-0", icon: "chevron-left", label: "Previous artwork", to: active - 1, enabled: active > 0 },
+      {
+         side: "right-0",
+         icon: "chevron-right",
+         label: "Next artwork",
+         to: active + 1,
+         enabled: active < points.length - 1,
+      },
+   ] as const
 
    // Sheet with dynamic sizing off and pan-down-to-close; no handle component (a custom indicator line is drawn).
    // Its pan fails on a horizontal move: the previous / next swipe takes it. No background: at rest the photo covers
    // the whole sheet, and during previous / next the dimmed map shows around the thumbnails
    return (
       <BottomSheet
-         snapPoints={snapPoints}
+         snapPoints={SNAP_POINTS}
          index={0}
          enableDynamicSizing={false}
          enablePanDownToClose={true}
          onClose={onClose}
          backdropComponent={renderBackdrop}
-         backgroundStyle={{ backgroundColor: "transparent" }}
+         backgroundStyle={SHEET_BACKGROUND}
          handleComponent={null}
-         activeOffsetY={[-PAN_ACTIVATION, PAN_ACTIVATION]}
-         failOffsetX={[-PAN_ACTIVATION, PAN_ACTIVATION]}
+         activeOffsetY={SHEET_PAN_OFFSETS}
+         failOffsetX={SHEET_PAN_OFFSETS}
       >
          <GestureDetector gesture={film.gesture}>
             <View
@@ -339,48 +329,32 @@ const MapModal = ({
                      </CascadeLine>
                   )}
 
-                  {/* Previous / next: white chevrons on the name line */}
+                  {/* Previous / next (white chevrons on the name line), position in the tour at the bottom */}
                   {points.length > 1 && (
                      <>
-                        <Pressable
-                           onPress={() => film.goTo(active - 1)}
-                           disabled={!hasPrevious}
-                           accessibilityRole="button"
-                           accessibilityLabel="Previous artwork"
-                           hitSlop={8}
-                           className={`absolute left-0 w-11 h-11 items-center justify-center active:opacity-50 ${hasPrevious ? "" : "opacity-0"}`}
-                           style={{ top: chevronTop }}
-                        >
-                           <MaterialIcons
-                              name="chevron-left"
-                              size={CHEVRON_ICON}
-                              color="white"
-                           />
-                        </Pressable>
-                        <Pressable
-                           onPress={() => film.goTo(active + 1)}
-                           disabled={!hasNext}
-                           accessibilityRole="button"
-                           accessibilityLabel="Next artwork"
-                           hitSlop={8}
-                           className={`absolute right-0 w-11 h-11 items-center justify-center active:opacity-50 ${hasNext ? "" : "opacity-0"}`}
-                           style={{ top: chevronTop }}
-                        >
-                           <MaterialIcons
-                              name="chevron-right"
-                              size={CHEVRON_ICON}
-                              color="white"
-                           />
-                        </Pressable>
+                        {chevrons.map(({ side, icon, label, to, enabled }) => (
+                           <Pressable
+                              key={side}
+                              onPress={() => film.goTo(to)}
+                              disabled={!enabled}
+                              accessibilityRole="button"
+                              accessibilityLabel={label}
+                              hitSlop={8}
+                              className={`absolute ${side} w-11 h-11 items-center justify-center active:opacity-50 ${enabled ? "" : "opacity-0"}`}
+                              style={{ top: chevronTop }}
+                           >
+                              <MaterialIcons
+                                 name={icon}
+                                 size={CHEVRON_ICON}
+                                 color="white"
+                              />
+                           </Pressable>
+                        ))}
+                        <TourProgress
+                           count={points.length}
+                           active={active}
+                        />
                      </>
-                  )}
-
-                  {/* Position in the tour, at the bottom of the block */}
-                  {points.length > 1 && (
-                     <TourProgress
-                        count={points.length}
-                        active={active}
-                     />
                   )}
                </Animated.View>
 

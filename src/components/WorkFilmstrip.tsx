@@ -6,7 +6,7 @@
  * (the same image + title strip as the zoom transition) whose rect goes from "full header" (p = 0, side by side, one
  * screen width apart) to "thumbnail of the strip" (p = 1), placed by its distance to the centered work `f`.
  * At p = 0 the centered cell is exactly the header, which makes the handoff with the real header invisible.
- * Ignores touches (the gesture is on the real header).
+ * Ignores touches (the gesture is on the real header). Cell rect and shade: lib/filmstrip.ts (same as the tour sheet).
  *
  * Props: works (the cells: list index + displayed data), geometry (filmGeometry), f, p, filmY, filmShown (shared
  * values of the hook).
@@ -18,10 +18,8 @@ import type { SharedValue } from "react-native-reanimated" // Types of the share
 
 import ZoomImage from "@/src/components/app/ZoomImage" // Image + title strip of a cell
 import type { FilmGeometry } from "@/src/hooks/useWorkFilmstrip" // Sizes of the strip
+import { cellStyle, sideShade } from "@/src/lib/filmstrip" // Rect and shade of a cell
 import type { WorkView } from "@/src/utils/works" // Displayed data of a work
-
-// Shade of the thumbnails that are not centered, at p = 1
-const SIDE_SHADE = 0.45
 
 // Shared values of the hook
 interface FilmValues {
@@ -39,49 +37,28 @@ interface FilmWork {
    work: WorkView
 }
 
-// Linear interpolation (worklet)
-const lerp = (from: number, to: number, t: number) => {
-   "worklet"
-   return from + (to - from) * t
-}
-
 // One cell: header-sized at p = 0, thumbnail at p = 1
 const FilmCell = ({ index, work, geometry, f, p }: FilmWork & FilmValues & { geometry: FilmGeometry }) => {
    // Title strip: header size at p = 0, card size at p = 1
    const titleProgress = useDerivedValue(() => 1 - p.get())
 
    // Rect of the cell from its distance to the centered work
-   const cellStyle = useAnimatedStyle(() => {
-      const { width, headerHeight, thumbWidth, stride, centerGrow, radius } = geometry
-      const shrink = p.get()
-      const distance = index - f.get()
-      // 1 when centered, 0 one stride away or more
-      const centered = Math.max(0, 1 - Math.abs(distance))
-      const thumbW = thumbWidth * (1 + centerGrow * centered)
-      const thumbH = thumbW * (geometry.thumbHeight / thumbWidth)
-      const cellWidth = lerp(width, thumbW, shrink)
-      const x = lerp(distance * width, width / 2 + distance * stride - thumbW / 2, shrink)
+   const rectStyle = useAnimatedStyle(() => {
+      const { headerHeight } = geometry
       return {
          position: "absolute",
          left: 0,
          top: 0,
-         width: cellWidth,
-         height: lerp(headerHeight, thumbH, shrink),
-         borderRadius: radius * shrink,
-         // Off screen: not drawn
-         opacity: x >= width || x + cellWidth <= 0 ? 0 : 1,
-         transform: [{ translateX: x }, { translateY: lerp(0, headerHeight / 2 - thumbH / 2, shrink) }],
+         ...cellStyle(geometry, index, f.get(), p.get(), headerHeight, headerHeight / 2),
       }
    })
 
    // Side thumbnails are darker
-   const shadeStyle = useAnimatedStyle(() => ({
-      opacity: p.get() * (1 - Math.max(0, 1 - Math.abs(index - f.get()))) * SIDE_SHADE,
-   }))
+   const shadeStyle = useAnimatedStyle(() => ({ opacity: sideShade(index, f.get(), p.get()) }))
 
    return (
       <ZoomImage
-         style={cellStyle}
+         style={rectStyle}
          uri={work.imgHeader}
          thumbUri={work.imgThumb}
          title={work.title}

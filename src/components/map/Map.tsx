@@ -10,9 +10,9 @@
  *   appearance through `userInterfaceStyle`), the user position dot when the location permission is granted;
  * - one MapMarker per tour point (memoized `Markers`), hidden while `showMarkers` is false (intro flight);
  * - on the point shown in the sheet (`activeIndex`), the ActiveMarker highlight (bigger pin, bounce, pulsing ring)
- *   instead of its pin, mounted again for each point so the pop plays on each change;
+ *   instead of its pin, mounted again for each point so the pop plays on each change, near the end of the camera pan;
  * - a round "locate me" button (bottom right, only with the location permission, disabled until a position is known)
- *   that animates the camera to the user (500 ms, USER_DELTA zoom).
+ *   that animates the camera to the user (CAMERA_MS, USER_DELTA zoom).
  * The ref exposes `animateToRegion` (MapHandle) so the intro can fly the camera, and `focusPoint`, which pans the
  * camera (same zoom) so a coordinate lands at a given height of the map (the tour sheet follows its point with it).
  *
@@ -41,8 +41,10 @@ const mapStyleDark = require("@/src/data/mapStyleDark.json")
 
 // Zoom (lat / lng delta in degrees) when centering on the user
 const USER_DELTA = 0.005
-// Camera pan of focusPoint (ms)
-const FOCUS_MS = 500
+// Camera moves of focusPoint and of the locate button (ms)
+const CAMERA_MS = 500
+// The highlight of the shown point pops when the camera has nearly arrived (ms)
+const POP_DELAY = CAMERA_MS * 0.7
 
 // Markers rebuilt only when the points or the highlighted point change, not on each map re-render
 // Props: points to draw, onPress called with the pressed point, activeIndex: its pin is left out (ActiveMarker instead)
@@ -142,7 +144,7 @@ const Map = forwardRef<MapHandle, MapProps>(
             // that is now at (point x, center y + gap y)
             map.pointForCoordinate(coordinate)
                .then((point) => map.coordinateForPoint({ x: point.x, y: height / 2 + point.y - y }))
-               .then((center) => map.animateCamera({ center }, { duration: FOCUS_MS }))
+               .then((center) => map.animateCamera({ center }, { duration: CAMERA_MS }))
                .catch(() => {})
          },
       }))
@@ -164,7 +166,7 @@ const Map = forwardRef<MapHandle, MapProps>(
                latitudeDelta: USER_DELTA,
                longitudeDelta: USER_DELTA,
             },
-            500,
+            CAMERA_MS,
          )
       }
 
@@ -206,6 +208,7 @@ const Map = forwardRef<MapHandle, MapProps>(
                   <ActiveMarker
                      key={activeIndex}
                      point={activePoint}
+                     delay={POP_DELAY}
                   />
                )}
             </MapView>

@@ -14,9 +14,9 @@
  * 4. `useUserLocation` asks the location permission: the map shows the user and a "locate me" button, and the modal
  *    shows the distance to the point.
  * 5. Pressing a marker (`handleMarkerPress`) opens the MapModal bottom sheet on that point (its index in the tour);
- *    closing it clears `selected`. The sheet goes to the previous / next point of the tour (`handlePointChange`): the
- *    map camera pans (same zoom) so the point lands in the middle of the map band left visible above the sheet; the
- *    pressed point is centered there too. The shown point (`activeIndex`) is highlighted on the map (ActiveMarker).
+ *    closing it clears `activeIndex`. The sheet goes to the previous / next point of the tour (`handlePointChange`):
+ *    the map camera pans (same zoom) so the point lands in the middle of the map band left visible above the sheet;
+ *    the pressed point is centered there too. The shown point (`activeIndex`) is highlighted on the map (ActiveMarker).
  * On a download error a <Loading> with a Try again button replaces the map. The back bar (no logo) is HeaderBack.
  */
 
@@ -33,20 +33,18 @@ import useUserLocation from "@/src/hooks/useUserLocation" // Foreground location
 import useTourIntro from "@/src/hooks/useTourIntro" // Fly-over intro state machine
 import Map from "@/src/components/map/Map" // Interactive map
 import type { MapHandle } from "@/src/components/map/Map" // Imperative handle of the map
-import MapModal from "@/src/components/map/MapModal" // Bottom sheet with the details of a point
+import MapModal, { SHEET_RATIO } from "@/src/components/map/MapModal" // Sheet with the details of a point, its height
 import TourRadar from "@/src/components/map/TourRadar" // Loading overlay
 import type { TourPoint } from "@/src/types/map" // Tour point
 
 // Height of the back bar below the safe area (px, HeaderBack h-14)
 const HEADER_HEIGHT = 56
-// Part of the screen left to the map above the sheet (the sheet takes 75%)
-const MAP_BAND = 0.25
+// Part of the screen left to the map above the sheet
+const MAP_BAND = 1 - SHEET_RATIO
 
 // Screen of the route
 export default function Screen() {
    // States
-   // Index of the point the modal opened on, null when it is closed
-   const [selected, setSelected] = useState<number | null>(null)
    // Index of the point shown in the modal (highlighted on the map), null when it is closed
    const [activeIndex, setActiveIndex] = useState<number | null>(null)
    // True once the push animation is over
@@ -92,14 +90,11 @@ export default function Screen() {
    // Handle map's marker press (stable while the tour is the same: the markers are memoized)
    // Called with the pressed point: opens the modal on it and centers it above the sheet
    const handleMarkerPress = useCallback(
-      (point: TourPoint) => {
-         const index = points.indexOf(point)
-         if (index < 0) return
-         setSelected(index)
-         handlePointChange(index)
-      },
+      (point: TourPoint) => handlePointChange(points.indexOf(point)),
       [points, handlePointChange],
    )
+   // Modal closed: no point shown
+   const handleModalClose = useCallback(() => setActiveIndex(null), [])
 
    // HeaderBack, then the map + radar (or the error), then the modal outside the container so it covers the screen
    return (
@@ -138,16 +133,13 @@ export default function Screen() {
                </>
             )}
          </View>
-         {selected !== null && points[selected] && (
+         {activeIndex !== null && points[activeIndex] && (
             <MapModal
                points={points}
-               index={selected}
+               index={activeIndex}
                onIndexChange={handlePointChange}
                userLocation={location}
-               onClose={() => {
-                  setSelected(null)
-                  setActiveIndex(null)
-               }}
+               onClose={handleModalClose}
             />
          )}
       </>
