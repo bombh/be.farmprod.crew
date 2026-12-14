@@ -40,7 +40,9 @@ const ZoomImage = ({ style, uri, thumbUri, title, progress, children }: ZoomImag
    // Theme colors (imageBackground)
    const theme = useThemeColors()
 
-   // Clipped container; transition=200 is the fade-in of the large image over the placeholder
+   // Clipped container; transition=200 is the fade-in of the large image over the placeholder. Its size is animated:
+   // on Android expo-image reloads the image at each new view size (blank, then a fade), unless it keeps the full image
+   // (allowDownscaling false); kept in memory, read again at once
    return (
       <Animated.View
          pointerEvents="none"
@@ -48,6 +50,8 @@ const ZoomImage = ({ style, uri, thumbUri, title, progress, children }: ZoomImag
       >
          <Image
             source={{ uri }}
+            allowDownscaling={false}
+            cachePolicy="memory-disk"
             placeholder={thumbUri ? { uri: thumbUri } : undefined}
             placeholderContentFit="cover"
             contentFit="cover"

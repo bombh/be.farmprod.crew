@@ -5,7 +5,11 @@
  * - TitleStrip: static, "card" size (Works cards) or "header" size (work detail header)
  * - AnimatedTitleStrip: used by the zoom overlay (components/app/ZoomImage.tsx), goes from the card size (progress 0)
  *   to the header size (progress 1)
- * The sizes are defined once here so the strip matches at both ends of the zoom transition.
+ * The sizes are defined once here so the strip matches at both ends of the zoom transition. Both strips have a fixed
+ * height with the text centered, and the title ignores the system text size (allowFontScaling false): it is a design
+ * element in the marker font, animated by the transitions, which must look the same on every phone (with a bigger
+ * system font, a strip that grew with its text made the strip jump at the end of the zoom). Other texts follow the
+ * system size, capped (maxFontSizeMultiplier).
  *
  * AnimatedTitleStrip is laid out at the header size and shrunk to the card size with transforms only (scaleY of the
  * background anchored at the bottom, translateY + scale of the text), because animating the Text fontSize or the strip
@@ -21,20 +25,17 @@ import type { SharedValue } from "react-native-reanimated" // Type of the zoom p
 export const HEADER_STRIP_SIDE = 44
 
 // In px (NativeWind rem = 14): card = p-2 / text-base, header = py-3 / text-2xl with room for the chevrons on the sides
-// Strip padding and text size per size variant
+// Strip vertical padding (gives its height, see stripHeight), side padding and text size per size variant
 const SIZES = {
-   card: { strip: { paddingVertical: 7, paddingHorizontal: 7 }, text: { fontSize: 14, lineHeight: 21 } },
-   header: {
-      strip: { paddingVertical: 10.5, paddingHorizontal: HEADER_STRIP_SIDE },
-      text: { fontSize: 21, lineHeight: 28 },
-   },
+   card: { paddingVertical: 7, paddingHorizontal: 7, text: { fontSize: 14, lineHeight: 21 } },
+   header: { paddingVertical: 10.5, paddingHorizontal: HEADER_STRIP_SIDE, text: { fontSize: 21, lineHeight: 28 } },
 }
 
 // "card" | "header"
 type TitleStripSize = keyof typeof SIZES
 
-// Total strip height of a size: 2 x vertical padding + line height
-const stripHeight = (size: TitleStripSize) => SIZES[size].strip.paddingVertical * 2 + SIZES[size].text.lineHeight
+// Fixed strip height of a size: 2 x vertical padding + line height (at font scale 1)
+const stripHeight = (size: TitleStripSize) => SIZES[size].paddingVertical * 2 + SIZES[size].text.lineHeight
 // Strip height at card size
 const CARD_HEIGHT = stripHeight("card")
 // Strip height at header size (also the height of the previous / next chevrons of the work detail)
@@ -42,8 +43,8 @@ export const HEADER_HEIGHT = stripHeight("header")
 // Text scale of the card size relative to the header size (14 / 21)
 const CARD_SCALE = SIZES.card.text.fontSize / SIZES.header.text.fontSize
 
-// Strip container: pinned to the bottom, full width, 70% black
-const STRIP_CLASS = "absolute bottom-0 w-full bg-black/70"
+// Strip container: pinned to the bottom, full width, text centered vertically, 70% black
+const STRIP_CLASS = "absolute bottom-0 w-full justify-center bg-black/70"
 
 // Text style of the animated strip (white, marker font, centered)
 const styles = StyleSheet.create({
@@ -62,11 +63,11 @@ export const TitleStrip = ({
 }) => (
    <View
       className={STRIP_CLASS}
-      style={SIZES[size].strip}
+      style={{ height: stripHeight(size), paddingHorizontal: SIZES[size].paddingHorizontal }}
    >
       <Text
          numberOfLines={1}
-         maxFontSizeMultiplier={1.4}
+         allowFontScaling={false}
          accessibilityRole={isHeader ? "header" : undefined}
          className="text-white font-marker text-center"
          style={SIZES[size].text}
@@ -99,7 +100,7 @@ export const AnimatedTitleStrip = ({ title, progress }: { title?: string; progre
       <View
          pointerEvents="none"
          className="absolute bottom-0 w-full justify-center"
-         style={{ height: HEADER_HEIGHT, paddingHorizontal: SIZES.header.strip.paddingHorizontal }}
+         style={{ height: HEADER_HEIGHT, paddingHorizontal: SIZES.header.paddingHorizontal }}
       >
          <Animated.View
             className="absolute inset-0 bg-black/70"
@@ -107,7 +108,7 @@ export const AnimatedTitleStrip = ({ title, progress }: { title?: string; progre
          />
          <Animated.Text
             numberOfLines={1}
-            maxFontSizeMultiplier={1.4}
+            allowFontScaling={false}
             style={[styles.text, SIZES.header.text, textStyle]}
          >
             {title}

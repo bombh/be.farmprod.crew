@@ -233,8 +233,16 @@ const WorkDetail = ({
    const leave = useCallback(() => navigation.goBack(), [navigation])
    // Chip flight state / styles
    const flight = useChipFlight(leave)
-   // Stable start function
-   const startFlight = flight.start
+   // Stable start function; the Works list must be visible behind the flying chip (hidden on Android while covered)
+   const flightStart = flight.start
+   const revealList = zoom.revealList
+   const startFlight = useCallback(
+      (chip: WorkTagChip, view: HostInstance | null) => {
+         revealList()
+         flightStart(chip, view)
+      },
+      [revealList, flightStart],
+   )
 
    // City / year chips of the work: pressable with their filter data, plain labels otherwise ("City • Year")
    const chipData = work.chips
@@ -303,9 +311,12 @@ const WorkDetail = ({
                      {/* Header: a horizontal swipe shows the previous / next work; hidden under the filmstrip */}
                      <GestureDetector gesture={film.gesture}>
                         <Animated.View style={film.headerStyle}>
+                           {/* A background is needed: without it Android did not draw the image at the end of the zoom,
+                            while the list is still drawn underneath (see useZoomTransition); the image covers it */}
                            <Animated.View
                               ref={zoom.headerRef}
                               collapsable={false}
+                              className="bg-white dark:bg-neutral-950"
                               style={zoom.headerStyle}
                            >
                               <Image
@@ -314,8 +325,11 @@ const WorkDetail = ({
                                  style={{ height: HEADER_HEIGHT }}
                                  placeholder={(zoom.enabled || shown) && imgThumb ? { uri: imgThumb } : placeholder}
                                  placeholderContentFit="cover"
-                                 // After a previous / next the image is prefetched: shown at once under the filmstrip
+                                 // After a previous / next the image is prefetched (memory): shown at once under the
+                                 // filmstrip, which goes away once it is displayed (Android decodes it in a few frames)
                                  transition={shown ? 0 : 500}
+                                 cachePolicy="memory-disk"
+                                 onDisplay={film.markHeaderDisplayed}
                                  recyclingKey={id}
                                  accessible={false}
                               />
@@ -383,7 +397,10 @@ const WorkDetail = ({
                         )}
                         <Animated.View style={zoom.contentStyle}>
                            <View className="px-3 py-5">
-                              <Text className="text-lg text-center text-neutral-500 dark:text-neutral-400 leading-6">
+                              <Text
+                                 maxFontSizeMultiplier={2}
+                                 className="text-lg text-center text-neutral-500 dark:text-neutral-400 leading-6"
+                              >
                                  {excerpt}
                               </Text>
                            </View>

@@ -132,9 +132,24 @@ const Loading = ({ label, hideLogo, isError, error, refetch, isLeaving = false, 
                accessibilityRole="button"
                accessibilityLabel="No connection. Try again"
             >
-               <Text className="text-lg font-bold text-neutral-700 dark:text-neutral-300">No connection</Text>
-               <Text className="text-neutral-700 dark:text-neutral-300">You are offline</Text>
-               <Text className="mt-4 text-blue-600 dark:text-blue-400">Try again</Text>
+               <Text
+                  maxFontSizeMultiplier={2}
+                  className="text-lg font-bold text-neutral-700 dark:text-neutral-300"
+               >
+                  No connection
+               </Text>
+               <Text
+                  maxFontSizeMultiplier={2}
+                  className="text-neutral-700 dark:text-neutral-300"
+               >
+                  You are offline
+               </Text>
+               <Text
+                  maxFontSizeMultiplier={2}
+                  className="mt-4 text-blue-600 dark:text-blue-400"
+               >
+                  Try again
+               </Text>
             </Pressable>
          ) : isError ? (
             <Pressable
@@ -142,12 +157,26 @@ const Loading = ({ label, hideLogo, isError, error, refetch, isLeaving = false, 
                accessibilityRole="button"
                accessibilityLabel="Error loading data. Try again"
             >
-               <Text className="mt-4 text-black dark:text-white">
-                  Error loading data ... <Text className="text-blue-600 dark:text-blue-400">Try again</Text>
+               <Text
+                  maxFontSizeMultiplier={2}
+                  className="mt-4 text-black dark:text-white"
+               >
+                  Error loading data ...{" "}
+                  <Text
+                     maxFontSizeMultiplier={2}
+                     className="text-blue-600 dark:text-blue-400"
+                  >
+                     Try again
+                  </Text>
                </Text>
             </Pressable>
          ) : (
-            <Text className="mt-4 text-neutral-500 dark:text-neutral-400">{label ? label : "Loading"}</Text>
+            <Text
+               maxFontSizeMultiplier={2}
+               className="mt-4 text-neutral-500 dark:text-neutral-400"
+            >
+               {label ? label : "Loading"}
+            </Text>
          )}
       </Animated.View>
    )

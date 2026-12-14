@@ -125,6 +125,7 @@ export default function RenderHtml({
                case "p":
                   return (
                      <Text
+                        maxFontSizeMultiplier={2}
                         className={`text-base text-black dark:text-white ${textClass} mx-5 px-5 py-2 mb-5`}
                         key={index}
                      >
@@ -139,6 +140,7 @@ export default function RenderHtml({
                         key={index}
                      >
                         <Text
+                           maxFontSizeMultiplier={2}
                            className="text-white text-center"
                            accessibilityRole="header"
                         >
@@ -149,6 +151,7 @@ export default function RenderHtml({
                case "h3":
                   return (
                      <Text
+                        maxFontSizeMultiplier={2}
                         className={`text-base font-bold text-black dark:text-white ${textClass} mx-5 px-5 pt-2`}
                         accessibilityRole="header"
                         key={index}
@@ -160,6 +163,7 @@ export default function RenderHtml({
                   const value = getTagAttribute(item, "value")
                   return (
                      <Text
+                        maxFontSizeMultiplier={2}
                         className={`text-base text-black dark:text-white ${textClass} mx-5 px-5 py-1 mb-1`}
                         key={index}
                      >
@@ -209,6 +213,7 @@ export default function RenderHtml({
                   key="authors"
                >
                   <Text
+                     maxFontSizeMultiplier={2}
                      className="text-white text-center"
                      accessibilityRole="header"
                   >
@@ -216,6 +221,7 @@ export default function RenderHtml({
                   </Text>
                </Reveal>
                <Text
+                  maxFontSizeMultiplier={2}
                   className="text-base text-black dark:text-white mx-5 px-5 py-2 mb-10 text-center"
                   key="artists"
                >

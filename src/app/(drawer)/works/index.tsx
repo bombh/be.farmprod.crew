@@ -57,6 +57,7 @@ import { scheduleOnRN } from "react-native-worklets" // Calls JS functions from 
 import { onWorksFilterRequest, reportSubtitleRect, subtitleOpacity } from "@/src/lib/chipFlight"
 // Link with the previous / next navigation of the detail page
 import { publishWorks, setLoadMoreWorks, setWorkCardRevealer } from "@/src/lib/worksNav"
+import { zoomListHidden } from "@/src/hooks/useZoomTransition" // Android: list hidden under an opened work detail
 
 // Posts per Ghost page
 const PAGE_SIZE = 15
@@ -188,6 +189,8 @@ export default function Screen() {
    })
 
    // All button: fades and slides left on exit
+   // Android: hidden while an opened work detail covers the list (see hooks/useZoomTransition.tsx)
+   const coveredStyle = useAnimatedStyle(() => ({ opacity: zoomListHidden.get() ? 0 : 1 }))
    const allStyle = useAnimatedStyle(() => ({
       opacity: 1 - headerExit.get(),
       transform: [{ translateX: -headerExit.get() * ALL_EXIT_OFFSET }],
@@ -360,8 +363,17 @@ export default function Screen() {
                accessibilityRole="button"
                accessibilityLabel="Could not load more works. Try again"
             >
-               <Text className="text-neutral-500 dark:text-neutral-400">
-                  Could not load more works ... <Text className="text-blue-600 dark:text-blue-400">Try again</Text>
+               <Text
+                  maxFontSizeMultiplier={2}
+                  className="text-neutral-500 dark:text-neutral-400"
+               >
+                  Could not load more works ...{" "}
+                  <Text
+                     maxFontSizeMultiplier={2}
+                     className="text-blue-600 dark:text-blue-400"
+                  >
+                     Try again
+                  </Text>
                </Text>
             </Pressable>
          )
@@ -380,7 +392,12 @@ export default function Screen() {
                size={28}
                color={theme.emptyIcon}
             />
-            <Text className="mt-4 text-neutral-500 dark:text-neutral-400 text-base">No works match this filter</Text>
+            <Text
+               maxFontSizeMultiplier={2}
+               className="mt-4 text-neutral-500 dark:text-neutral-400 text-base"
+            >
+               No works match this filter
+            </Text>
          </View>
       )
    }
@@ -459,7 +476,11 @@ export default function Screen() {
       <>
          <HeaderDrawer />
 
-         <View className="flex-1 px-5 bg-white dark:bg-neutral-950">
+         {/* Hidden on Android while an opened work detail covers it (see hooks/useZoomTransition.tsx) */}
+         <Animated.View
+            className="flex-1 px-5 bg-white dark:bg-neutral-950"
+            style={coveredStyle}
+         >
             <LoadingGate
                isLoading={isLoading}
                isError={isError}
@@ -486,7 +507,7 @@ export default function Screen() {
                   </View>
                )}
             </LoadingGate>
-         </View>
+         </Animated.View>
       </>
    )
 }

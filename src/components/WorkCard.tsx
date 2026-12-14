@@ -216,6 +216,7 @@ const WorkCard = ({
                </Animated.View>
                <View className="p-2">
                   <Text
+                     maxFontSizeMultiplier={2}
                      numberOfLines={1}
                      className="text-neutral-500 dark:text-neutral-400 text-base text-center"
                   >

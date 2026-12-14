@@ -9,7 +9,8 @@
  * its bottom a translucent black block with the group logo ("fpolln" -> Fresh logo, "kosmo12" / "kosmo15" -> Kosmo
  * logo), the title in the marker font, the place name, the optional comment and the walking distance from the user
  * (haversine distance from utils/geo.ts, only when the user position is known); at the very bottom of the block, a
- * progress bar of the tour (TourProgress.tsx). At the top: the indicator line and a round button that opens the system
+ * progress bar of the tour (TourProgress.tsx). On Android the sheet goes under the navigation bar (edge to edge): the
+ * block keeps its black under it but its content (distance, progress bar) is lifted above it. At the top: the indicator line and a round button that opens the system
  * maps app (Apple Maps `maps://` on iOS, `geo:` on Android) on the place.
  *
  * Previous / next ("Pellicule cascade", hooks/useTourFilmstrip.tsx), in the order of the tour JSON, looping (after
@@ -29,6 +30,7 @@
 import { View, Text, Pressable, Platform, Linking, useWindowDimensions } from "react-native"
 import type { LayoutChangeEvent } from "react-native"
 import { useCallback, useState } from "react" // Renderers, handlers, local state
+import { useSafeAreaInsets } from "react-native-safe-area-context" // Android navigation bar height
 import type { ReactNode } from "react" // Children of a line
 import BottomSheet, { BottomSheetBackdrop } from "@gorhom/bottom-sheet" // Sheet and its dimmed backdrop
 import type { BottomSheetBackdropProps } from "@gorhom/bottom-sheet" // Props given to the backdrop renderer
@@ -69,6 +71,8 @@ const SHEET_PAN_OFFSETS = [-PAN_ACTIVATION, PAN_ACTIVATION]
 // Chevron touch area and icon size (px), as the Works previous / next
 const CHEVRON_SIZE = 44
 const CHEVRON_ICON = 32
+// Space below the block content (px), room for the progress bar; plus the Android navigation bar
+const BLOCK_PADDING_BOTTOM = 48
 
 // Logo of a point group, null when the group has none
 const groupLogo = (group: string) => {
@@ -160,6 +164,10 @@ const MapModal = ({
    // Screen size: first estimate of the sheet content size (replaced by its layout)
    const window = useWindowDimensions()
    const [size, setSize] = useState({ width: window.width, height: window.height * SHEET_RATIO })
+
+   // Android: height of the navigation bar the sheet goes under (iOS: the block already clears the home indicator)
+   const insets = useSafeAreaInsets()
+   const bottomInset = Platform.OS === "android" ? insets.bottom : 0
 
    // Vertical centers of the logo and name lines in the block (px): the chevrons are centered on the logo, or on the
    // name when the group has no logo
@@ -265,8 +273,8 @@ const MapModal = ({
 
                {/* Text */}
                <Animated.View
-                  className="bg-black/60 absolute m-0 px-11 pt-5 pb-12 w-full rounded-xl rounded-b-none bottom-0"
-                  style={blockStyle}
+                  className="bg-black/60 absolute m-0 px-11 pt-5 w-full rounded-xl rounded-b-none bottom-0"
+                  style={[{ paddingBottom: BLOCK_PADDING_BOTTOM + bottomInset }, blockStyle]}
                   onLayout={handleBlockLayout}
                >
                   {logo && (
@@ -291,6 +299,7 @@ const MapModal = ({
                      onLayout={handleNameLayout}
                   >
                      <Text
+                        maxFontSizeMultiplier={1.4}
                         className="text-white font-marker text-center text-xl"
                         accessibilityRole="header"
                      >
@@ -303,7 +312,12 @@ const MapModal = ({
                      outT={film.outT}
                      inT={film.inT}
                   >
-                     <Text className="text-white text-center mt-2 text-md">{place.place}</Text>
+                     <Text
+                        maxFontSizeMultiplier={2}
+                        className="text-white text-center mt-2 text-md"
+                     >
+                        {place.place}
+                     </Text>
                   </CascadeLine>
 
                   {place.comment && (
@@ -312,7 +326,12 @@ const MapModal = ({
                         outT={film.outT}
                         inT={film.inT}
                      >
-                        <Text className="text-white text-center mt-2 text-xs">{place.comment}</Text>
+                        <Text
+                           maxFontSizeMultiplier={2}
+                           className="text-white text-center mt-2 text-xs"
+                        >
+                           {place.comment}
+                        </Text>
                      </CascadeLine>
                   )}
 
@@ -330,6 +349,7 @@ const MapModal = ({
                               color="white"
                            />
                            <Text
+                              maxFontSizeMultiplier={2}
                               className="text-white text-center text-sm"
                               accessibilityLabel={`${distance} from your location`}
                            >
@@ -362,6 +382,7 @@ const MapModal = ({
                         <TourProgress
                            count={points.length}
                            active={activePoint}
+                           bottomInset={bottomInset}
                         />
                      </>
                   )}

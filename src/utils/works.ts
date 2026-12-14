@@ -3,8 +3,9 @@
  *
  * Helpers around Ghost posts (= works) for the Works list filters and the Work detail screen.
  *
- * Ghost tag convention of the FARMPROD site: the first two tags of a post are internal (hash tags like "#work"),
- * the following ones are the PUBLIC tags: a city written "City (CC)" and a 4-digit year. `getWorkTags` turns those
+ * Ghost tag convention of the FARMPROD site: the first two tags of a post are internal (its categories, like "Works"
+ * and "Murals"), and so is any tag starting with "#" (Ghost internal tags, like the "#Import <date>" tag added by a CMS
+ * import); the others are the PUBLIC tags: a city written "City (CC)" and a 4-digit year. `getWorkTags` turns those
  * public tags into filter chips (type "year" or "city"), `filterWorks` keeps the works having a tag slug, and
  * `workDetailRequest` builds the Ghost request of one work so the detail screen and the prefetch done when a card is
  * pressed share the same react-query cache entry.
@@ -14,7 +15,7 @@
  */
 
 // Helpers for the Works list filters (Ghost posts)
-// Ghost tags: the first two are internal, tags.slice(2) are "City (CC)" and the year
+// Ghost tags: the first two and the "#..." ones are internal, the others are "City (CC)" and the year
 
 import type { Method } from "axios" // HTTP method type of the useAPI request tuple
 
@@ -43,8 +44,15 @@ export const cleanTagName = (name?: string | null) =>
 // True when the tag name is a 4-digit year like "2021"
 export const isYearTag = (tag?: Pick<GhostTag, "name"> | null) => YEAR_REGEX.test(String(tag?.name ?? "").trim())
 
-// Public tags of a post: skips the two internal ones; [] when tags is missing
-const publicTags = (tags?: GhostTag[] | null) => (Array.isArray(tags) ? tags.slice(2) : [])
+// Ghost internal tag: its name starts with "#"
+const isHashTag = (tag?: Pick<GhostTag, "name"> | null) =>
+   String(tag?.name ?? "")
+      .trim()
+      .startsWith("#")
+
+// Public tags of a post: skips the first two and the "#..." ones; [] when tags is missing
+const publicTags = (tags?: GhostTag[] | null) =>
+   Array.isArray(tags) ? tags.slice(2).filter((tag) => !isHashTag(tag)) : []
 
 /**
  * Year / city tags of a work, as filter chips: [{ type: "year" | "city", slug, label }]

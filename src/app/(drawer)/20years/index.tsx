@@ -129,6 +129,7 @@ export default function Screen() {
 
             <Reveal className="bg-black dark:bg-neutral-800 m-5 px-5 py-3">
                <Text
+                  maxFontSizeMultiplier={1.4}
                   className="text-lg font-marker text-white text-center"
                   accessibilityRole="header"
                >
@@ -136,7 +137,10 @@ export default function Screen() {
                </Text>
             </Reveal>
 
-            <Text className="text-xl text-black dark:text-white text-center mx-5 px-5 py-2">
+            <Text
+               maxFontSizeMultiplier={2}
+               className="text-xl text-black dark:text-white text-center mx-5 px-5 py-2"
+            >
                IN PAINT WE TRUST - FARMPROD {"\n"}cfc Editions
             </Text>
 
@@ -177,6 +181,7 @@ export default function Screen() {
                   </Pressable>
                </Reveal>
                <Text
+                  maxFontSizeMultiplier={2}
                   className="text-sm text-black dark:text-white text-center mb-5"
                   importantForAccessibility="no"
                   accessibilityElementsHidden
@@ -185,12 +190,18 @@ export default function Screen() {
                </Text>
             </View>
 
-            <Text className="text-base text-black dark:text-white text-justify mx-5 px-5 py-2 mb-5">
+            <Text
+               maxFontSizeMultiplier={2}
+               className="text-base text-black dark:text-white text-justify mx-5 px-5 py-2 mb-5"
+            >
                This publication, richly illustrated with rare and original documents traces the history of FARMPROD, a
                collective of cosmopolitan street artists.
             </Text>
 
-            <Text className="text-base text-black dark:text-white text-justify italic mx-5 px-5 py-2 mb-5">
+            <Text
+               maxFontSizeMultiplier={2}
+               className="text-base text-black dark:text-white text-justify italic mx-5 px-5 py-2 mb-5"
+            >
                Twenty years ago, a group of graphic communications students decided to share a living and working space
                by moving into an isolated farmhouse that quickly became a buzzing hive of creativity. It&apos;s the
                birth of one of the most original groups in urban art in recent years. From squats to artists&apos;
@@ -208,13 +219,17 @@ export default function Screen() {
                />
             ))}
 
-            <Text className="text-base text-black dark:text-white text-justify mx-5 px-5 py-2 mb-5">
+            <Text
+               maxFontSizeMultiplier={2}
+               className="text-base text-black dark:text-white text-justify mx-5 px-5 py-2 mb-5"
+            >
                THANK YOU to Maison cfc Editions for the support and the great collaboration throughout the long process
                ; to Collin Hotermans for the graphic design and Éric Van Essche for the texts.
             </Text>
 
             <Reveal className="bg-black dark:bg-neutral-800 m-5 px-5 py-3">
                <Text
+                  maxFontSizeMultiplier={1.4}
                   className="text-lg font-marker text-white text-center"
                   accessibilityRole="header"
                >
@@ -222,7 +237,10 @@ export default function Screen() {
                </Text>
             </Reveal>
 
-            <Text className="text-base text-black dark:text-white text-justify mx-5 px-5 py-2 mb-5">
+            <Text
+               maxFontSizeMultiplier={2}
+               className="text-base text-black dark:text-white text-justify mx-5 px-5 py-2 mb-5"
+            >
                An immersive experience within Brussels and (inter)national urban painting scene that offered to see and
                live two decades of the life of the collective historical members, dedicated to their art, friendship and
                passion.
@@ -249,6 +267,7 @@ export default function Screen() {
                   </Pressable>
                </Reveal>
                <Text
+                  maxFontSizeMultiplier={2}
                   className="text-sm text-black dark:text-white text-center mb-5"
                   importantForAccessibility="no"
                   accessibilityElementsHidden
@@ -257,7 +276,10 @@ export default function Screen() {
                </Text>
             </View>
 
-            <Text className="text-base text-black dark:text-white text-justify mx-5 px-5 py-2 mb-10">
+            <Text
+               maxFontSizeMultiplier={2}
+               className="text-base text-black dark:text-white text-justify mx-5 px-5 py-2 mb-10"
+            >
                Highlights allowed anyone to meet and get to know the artists through the month during concerts but also
                workshops and tours, in collaboration with Fais le trottoir asbl, IceScreen collective, Maison des
                Cultures et de la Cohésion Sociale de Molenbeek, and many more.

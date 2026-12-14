@@ -17,6 +17,9 @@
  *   The drawer is always dark (neutral-900), 220 px wide; headers are hidden because each screen draws its own
  *   (layouts/HeaderDrawer.tsx or HeaderBack.tsx).
  *
+ * Android: the drawer goes under the navigation bar (edge to edge), so the theme switch is lifted above it (bottom
+ * inset; iOS unchanged).
+ *
  * Gotchas: FontAwesome6 needs `cssInterop` (done at the top of this file) to accept `className`; with the New
  * Architecture icons need `iconStyle="solid"` / "brand" (the default is regular). Pressing an item of the menu also
  * triggers hooks/useMenuReset.ts on the target screen (scroll to top + reset).
@@ -29,7 +32,8 @@ import FontAwesome6 from "@react-native-vector-icons/fontawesome6" // Menu, them
 import colors from "tailwindcss/colors" // Tailwind color constants for style values
 // cssInterop: lets FontAwesome6 take className; useColorScheme: current theme
 import { cssInterop, useColorScheme } from "nativewind"
-import { View, Text, Image, Pressable } from "react-native" // Drawer layout elements
+import { View, Text, Image, Pressable, Platform } from "react-native" // Drawer layout elements, Android inset
+import { useSafeAreaInsets } from "react-native-safe-area-context" // Android navigation bar height
 import { useSegments } from "expo-router" // Current route segments, to know if a list or a detail screen is shown
 import * as Linking from "expo-linking" // canOpenURL / openURL for the social links
 import { setThemePreference } from "@/src/lib/theme" // Applies and persists the chosen theme
@@ -109,6 +113,10 @@ const ThemeSwitch = () => {
 // Drawer content
 // props: given by the Drawer (state, navigation) and forwarded to DrawerItemList
 const AppDrawerContent = (props: DrawerContentComponentProps) => {
+   // Android: height of the navigation bar the drawer goes under (see header)
+   const insets = useSafeAreaInsets()
+   const bottomInset = Platform.OS === "android" ? insets.bottom : 0
+
    return (
       <>
          <DrawerContentScrollView {...props}>
@@ -159,10 +167,17 @@ const AppDrawerContent = (props: DrawerContentComponentProps) => {
          </View>
 
          <View className="mb-10">
-            <Text className="text-neutral-400 text-center text-xs">Follow us on social networks</Text>
+            <Text
+               maxFontSizeMultiplier={2}
+               className="text-neutral-400 text-center text-xs"
+            >
+               Follow us on social networks
+            </Text>
          </View>
 
-         <ThemeSwitch />
+         <View style={{ paddingBottom: bottomInset }}>
+            <ThemeSwitch />
+         </View>
       </>
    )
 }

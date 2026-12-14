@@ -5,7 +5,7 @@
  * per point of the tour, filled up to the shown point; the segment of the shown point is thicker. Filling / emptying
  * and the thickness are animated when `active` changes (previous / next). White, it moves with the block.
  *
- * Props: count (points), active (shown point).
+ * Props: count (points), active (shown point), bottomInset (Android navigation bar under the block, px).
  */
 
 import { memo, useEffect } from "react" // Segments re-rendered only when their state changes, animations
@@ -57,14 +57,18 @@ const Segment = memo(({ on, current, reduceMotion }: { on: boolean; current: boo
 
 Segment.displayName = "Segment"
 
+// Distance from the bottom of the block (px), above the Android navigation bar
+const PROGRESS_BOTTOM = 24
+
 // See header
-const TourProgress = ({ count, active }: { count: number; active: number }) => {
+const TourProgress = ({ count, active, bottomInset = 0 }: { count: number; active: number; bottomInset?: number }) => {
    // OS setting "reduce motion"
    const reduceMotion = useReducedMotion()
    return (
       <View
          pointerEvents="none"
-         className="absolute bottom-6 left-4 right-4 h-2 flex-row items-center gap-[2px]"
+         className="absolute left-4 right-4 h-2 flex-row items-center gap-[2px]"
+         style={{ bottom: PROGRESS_BOTTOM + bottomInset }}
          accessible
          accessibilityRole="progressbar"
          accessibilityLabel={`Artwork ${active + 1} of ${count}`}

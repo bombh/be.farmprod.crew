@@ -59,9 +59,13 @@ const FilmCell = memo(
             className="absolute top-0 left-0 overflow-hidden"
             style={rectStyle}
          >
+            {/* The cell size is animated: on Android expo-image reloads the photo at each new view size (blank, then a
+             fade), unless it keeps the full image (allowDownscaling false); kept in memory, read again at once */}
             <Image
                source={source}
                className="w-full h-full"
+               allowDownscaling={false}
+               cachePolicy="memory-disk"
                placeholder={placeholder}
                placeholderContentFit="cover"
                contentFit="cover"

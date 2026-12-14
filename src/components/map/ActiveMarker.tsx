@@ -10,15 +10,16 @@
  * animated with Reanimated. Map.tsx mounts a new one (key) for each point, so each change plays the pop again.
  *
  * Platforms: on iOS (Apple Maps) a custom marker is a live view, the animation runs as is and the ring pulses for as
- * long as the sheet is open (Apple Maps ignores `tracksViewChanges`). On Android (Google Maps) a marker is an image of
- * its view: it is redrawn (`tracksViewChanges`) only while it animates, and the ring pulses a few times only.
+ * long as the sheet is open. On Android (Google Maps) a marker is an image of its view, taken when React renders it:
+ * the Reanimated frames (drawn without React) never reach that image, so the pin stayed at scale 0 (invisible). There
+ * the pin is shown at once, bigger, with no pop nor ring, and the image is taken once (`tracksViewChanges` briefly).
  * Reduced motion: the pin is shown at once, no ring.
  *
  * Props: point (tour point), delay (ms before the pop: the camera pan of Map.tsx).
  */
 
 import { memo, useEffect, useMemo, useState } from "react" // Re-render only for its point, start, Android redraw
-import { Platform, View } from "react-native" // Platform (redraw, ring count), pin parts
+import { Platform, View } from "react-native" // Platform (Android: static pin), pin parts
 import { Marker } from "react-native-maps" // Native map marker with a custom view
 // Reanimated: animated views, easing, reduced motion setting, styles, values, animations
 import Animated, {
@@ -54,41 +55,41 @@ const ANCHOR = { x: 0.5, y: TIP_Y / VIEW_HEIGHT }
 
 // Pop: spring with a visible bounce
 const POP_SPRING = { damping: 9, stiffness: 240, mass: 0.9 }
-// Ring: one pulse (ms), pulses (-1 = as long as shown), starts this long after the pop
+// Ring: one pulse (ms), starts this long after the pop, pulses as long as shown
 const RING_MS = 1400
-const RING_REPEAT = Platform.OS === "android" ? 3 : -1
 const RING_AFTER_POP = 150
-// Android: redraw window after the ring starts (ms): the pulses
-const REDRAW_MS = RING_MS * 3 + 200
+// Android: no animation (see header), the pin is drawn this much bigger; its image is taken during REDRAW_MS
+const IS_ANDROID = Platform.OS === "android"
+const ANDROID_SCALE = 1.3
+const REDRAW_MS = 500
 
 // See header
 const ActiveMarker = memo(({ point, delay }: { point: TourPoint; delay: number }) => {
-   // OS setting "reduce motion"
-   const reduceMotion = useReducedMotion()
-   // Pin scale (0 -> 1 with a bounce) and ring progress (0 -> 1 per pulse)
-   const scale = useSharedValue(reduceMotion ? 1 : 0)
+   // OS setting "reduce motion", or Android (static pin)
+   const isStatic = useReducedMotion() || IS_ANDROID
+   // Pin scale (0 -> 1 with a bounce; static: 1, bigger on Android) and ring progress (0 -> 1 per pulse)
+   const scale = useSharedValue(IS_ANDROID ? ANDROID_SCALE : isStatic ? 1 : 0)
    const ring = useSharedValue(0)
-   // Android: the marker image follows the view while it animates
+   // Android: the marker image is taken while tracking
    const [isTracking, setTracking] = useState(true)
    // Position of the point
    const coordinate = useMemo(() => ({ latitude: point.geo.lat, longitude: point.geo.lng }), [point])
 
    // Pop then pulses, once per mounted point
    useEffect(() => {
-      const ringDelay = delay + RING_AFTER_POP
-      if (!reduceMotion) {
+      if (!isStatic) {
          scale.set(withDelay(delay, withSpring(1, POP_SPRING)))
          ring.set(
             withDelay(
-               ringDelay,
-               withRepeat(withTiming(1, { duration: RING_MS, easing: Easing.out(Easing.cubic) }), RING_REPEAT, false),
+               delay + RING_AFTER_POP,
+               withRepeat(withTiming(1, { duration: RING_MS, easing: Easing.out(Easing.cubic) }), -1, false),
             ),
          )
       }
-      if (Platform.OS !== "android") return
-      const timer = setTimeout(() => setTracking(false), reduceMotion ? 200 : ringDelay + REDRAW_MS)
+      if (!IS_ANDROID) return
+      const timer = setTimeout(() => setTracking(false), REDRAW_MS)
       return () => clearTimeout(timer)
-   }, [delay, reduceMotion, scale, ring])
+   }, [delay, isStatic, scale, ring])
 
    // Pin grows from its tip
    const pinStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }))

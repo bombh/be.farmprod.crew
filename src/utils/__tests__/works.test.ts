@@ -47,6 +47,11 @@ describe("getWorkTags", () => {
       ])
    })
 
+   it("also skips the # tags after the first two", () => {
+      const tags = [...internal, tag("Genève (SW)", "geneve-sw"), tag("#Import 2026-12-11 01:08", "hash-import")]
+      expect(getWorkTags(tags)).toEqual([{ type: "city", slug: "geneve-sw", label: "Genève SW" }])
+   })
+
    it("handles missing tags", () => {
       expect(getWorkTags(undefined)).toEqual([])
    })

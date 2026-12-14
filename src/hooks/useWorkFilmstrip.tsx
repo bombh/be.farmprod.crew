@@ -16,8 +16,9 @@
  *
  * Everything runs on the UI thread (worklets); the JS thread is only told when to show the new work (onSwap, once the
  * old text is hidden, the page is then scrolled to the top) and when the transition is over (onEnd). The new text only
- * comes in once the page has rendered it (markSwapRendered), and the header is shown again once both the growth of the
- * thumbnail and that render are done.
+ * comes in once the page has rendered it (markSwapRendered), and the header is shown again once the growth of the
+ * thumbnail, that render and the new header image are done (markHeaderDisplayed, from the image onDisplay: on Android
+ * the image takes a few frames to decode, the strip must not go away before; HEADER_TIMEOUT if it never comes).
  * Reduced motion: no filmstrip and no gesture, the header and the text fade out and in.
  *
  * Geometry (thumbnail size, stride...) depends on the screen width: filmGeometry, shared with the component. Sizes,
@@ -70,6 +71,8 @@ const CONTENT_IN_OFFSET = 22
 const FADE_MS = 180
 // The real header is shown, then the strip removed this many ms later (the header is painted by then)
 const HANDOFF_DELAY = 80
+// Longest wait (ms) for the new header image after the new work is rendered (slow or failed image)
+const HEADER_TIMEOUT = 600
 
 // Geometry of the strip for a screen width and a header height
 export const filmGeometry = (width: number, headerHeight: number) => ({ ...stripGeometry(width), headerHeight })
@@ -235,11 +238,16 @@ const useWorkFilmstrip = ({
    const target = useSharedValue(0)
    // The thumbnail must grow when the strip gets close to the target
    const expandPending = useSharedValue(0)
-   // Parts done before the handoff: thumbnail grown + new work rendered
+   // Parts done before the handoff: thumbnail grown + new work rendered + new header image displayed
    const partsDone = useSharedValue(0)
    // Current index and last index, read by the worklets
    const current = useSharedValue(Math.max(0, index))
    const lastIndex = useSharedValue(count - 1)
+
+   // The new header image is awaited (set at the swap), and the timer that stops waiting for it
+   const headerPending = useRef(false)
+   const headerTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+   useEffect(() => () => clearTimeout(headerTimer.current), [])
 
    // Latest JS callbacks, called through stable wrappers (the worklets keep the wrappers)
    const callbacks = useRef({ onSwap, onEnd })
@@ -250,6 +258,8 @@ const useWorkFilmstrip = ({
    const swapJS = useCallback(
       (next: number) => {
          scrollRef.current?.scrollTo({ y: 0, animated: false })
+         // From now on, the header image that gets displayed is the new one
+         headerPending.current = true
          callbacks.current.onSwap(next)
       },
       [scrollRef],
@@ -285,7 +295,7 @@ const useWorkFilmstrip = ({
       const partDone = () => {
          "worklet"
          partsDone.set(partsDone.get() + 1)
-         if (partsDone.get() === 2) finish(true)
+         if (partsDone.get() === 3) finish(true)
       }
 
       // Goes to the work at index `to`: v0 = initial strip velocity, fromDrag = the finger already shrank the header
@@ -387,7 +397,15 @@ const useWorkFilmstrip = ({
       [enabled, count, index, busy, worklets],
    )
 
-   // JS: the new work is rendered, its text can come in
+   // JS: the new header image is displayed (or HEADER_TIMEOUT passed), the strip can go away; ignored outside a swap
+   const markHeaderDisplayed = useCallback(() => {
+      if (!headerPending.current) return
+      headerPending.current = false
+      clearTimeout(headerTimer.current)
+      scheduleOnUI(partDone)
+   }, [partDone])
+
+   // JS: the new work is rendered, its text can come in (the header image has HEADER_TIMEOUT to show up)
    const markSwapRendered = useCallback(() => {
       contentOut.set(0)
       contentIn.set(0)
@@ -398,7 +416,9 @@ const useWorkFilmstrip = ({
          }),
       )
       scheduleOnUI(partDone)
-   }, [contentOut, contentIn, reduceMotion, partDone])
+      clearTimeout(headerTimer.current)
+      headerTimer.current = setTimeout(markHeaderDisplayed, HEADER_TIMEOUT)
+   }, [contentOut, contentIn, reduceMotion, partDone, markHeaderDisplayed])
 
    // JS: a transition or a swipe is running
    const isBusy = useCallback(() => busy.get() === 1, [busy])
@@ -457,6 +477,7 @@ const useWorkFilmstrip = ({
       goTo,
       gesture,
       markSwapRendered,
+      markHeaderDisplayed,
       isBusy,
       headerStyle,
       contentStyle,

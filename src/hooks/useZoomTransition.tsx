@@ -27,6 +27,9 @@
  *   (swipeGesture + swipeStyle): the screen follows the finger and the list is visible behind it.
  * - The source card hides its image (zoomSourceKey) while the overlay covers it, for a seamless handoff.
  * - Without a source rect (deep link, card off screen) the screen simply fades in / out.
+ * - Android: once the opening is done the Works list underneath is hidden (zoomListHidden, read by the list), and shown
+ *   again as soon as a close starts (goBack, chip flight: revealList, unmount). While the list was drawn under this
+ *   transparent modal, Android stopped drawing the detail page: blank header image, blank page after a long scroll.
  *
  * Everything is disabled with ENABLE_ZOOM_TRANSITION = false (src/constants/features.ts).
  *
@@ -149,6 +152,11 @@ export const zoomDetailScreenOptions = ENABLE_ZOOM_TRANSITION
 // Key of the card currently covered by the zoom overlay (read by WorkCard to hide its image)
 // Module-level shared value: id of the covered card, null when none
 export const zoomSourceKey = makeMutable<string | null>(null)
+
+// Android: true while an opened detail covers the Works list, which is then hidden (see header)
+export const zoomListHidden = makeMutable(false)
+// Only Android needs it (iOS draws both screens fine, and its swipe-back shows the list)
+const HIDE_LIST = Platform.OS === "android"
 
 // Measure a view in window coordinates and return route params (numbers): {prefix}X, {prefix}Y, {prefix}W, {prefix}H
 // prefix names the params; resolves {} (no zoom) when the feature is off or the view cannot be measured
@@ -319,6 +327,16 @@ const useZoomTransition = (
    // Cleanup on unmount
    useEffect(() => showSource, [showSource])
 
+   // Android: hides the Works list while the opened detail covers it, shows it again (see header)
+   const hideList = useCallback(() => {
+      if (HIDE_LIST) zoomListHidden.set(true)
+   }, [])
+   const revealList = useCallback(() => {
+      if (HIDE_LIST) zoomListHidden.set(false)
+   }, [])
+   // Never leave the list hidden
+   useEffect(() => revealList, [revealList])
+
    // Root view rect in the window (x, y, width); zeros when not measurable
    const measureRoot = useCallback(() => {
       return new Promise<{ x: number; y: number; width: number }>((resolve) => {
@@ -333,9 +351,10 @@ const useZoomTransition = (
    // Called from the UI thread at the end of the opening
    const markOpened = useCallback(() => {
       isOpened.current = true
-      // The detail background is opaque now: the card can be shown again behind it
+      // The detail background is opaque now: the card can be shown again behind it, the list hidden (Android)
       showSource()
-   }, [showSource])
+      hideList()
+   }, [showSource, hideList])
 
    // Flags a close in progress (a ref: no re-render)
    const markClosing = useCallback(() => {
@@ -461,11 +480,14 @@ const useZoomTransition = (
       if (!active) return navigation.goBack()
       if (isClosing.current) return
       isClosing.current = true
+      // The list is about to be uncovered (and its card measured)
+      revealList()
 
       // The detail page may show another work than the opening card: go back to that work's card instead
       const retarget = await prepareCloseRef.current?.()
       if (retarget === false) {
          isClosing.current = false
+         if (isOpened.current) hideList()
          return
       }
       if (retarget) {
@@ -568,6 +590,8 @@ const useZoomTransition = (
       measureRoot,
       hideSource,
       showSource,
+      hideList,
+      revealList,
       land,
       leave,
       x,
@@ -657,6 +681,7 @@ const useZoomTransition = (
       isContentReady,
       enabled,
       goBack,
+      revealList,
       rootRef,
       headerRef,
       chipsRef,
