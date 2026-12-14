@@ -12,6 +12,22 @@
 import { Marker } from "react-native-maps" // Native map marker
 import type { TourPoint } from "@/src/types/map" // The tour point displayed
 
+// Pin color of a point group (also used by ActiveMarker.tsx)
+export const pinColor = (group: string) => {
+   switch (group) {
+      case "fpolln":
+         return "black"
+      case "kosmo12":
+         return "turquoise"
+      case "kosmo15":
+         return "tomato"
+      case "statue":
+         return "indigo"
+      default:
+         return "yellow"
+   }
+}
+
 // point: tour point; onPress: called with it when the pin is pressed
 const MapMarker = ({
    point,
@@ -33,17 +49,7 @@ const MapMarker = ({
          // iOS: classic pins, the default marker views hide the ones that overlap (only ~10 of 35 shown in the center)
          useLegacyPinView
          // Color by group
-         pinColor={
-            point.group === "fpolln"
-               ? "black"
-               : point.group === "kosmo12"
-                 ? "turquoise"
-                 : point.group === "kosmo15"
-                   ? "tomato"
-                   : point.group === "statue"
-                     ? "indigo"
-                     : "yellow"
-         }
+         pinColor={pinColor(point.group)}
       />
    )
 }

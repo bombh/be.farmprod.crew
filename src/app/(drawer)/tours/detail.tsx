@@ -13,14 +13,17 @@
  *    the tour, then shows the markers); its values are passed to <Map>.
  * 4. `useUserLocation` asks the location permission: the map shows the user and a "locate me" button, and the modal
  *    shows the distance to the point.
- * 5. Pressing a marker (`handleMarkerPress`) sets the point as `place` (with the logo of its group: "fpolln" -> Fresh
- *    logo, "kosmo12" / "kosmo15" -> Kosmo logo) and opens the MapModal bottom sheet; closing it clears `showModal`.
+ * 5. Pressing a marker (`handleMarkerPress`) opens the MapModal bottom sheet on that point (its index in the tour);
+ *    closing it clears `selected`. The sheet goes to the previous / next point of the tour (`handlePointChange`): the
+ *    map camera pans (same zoom) so the point lands in the middle of the map band left visible above the sheet; the
+ *    pressed point is centered there too. The shown point (`activeIndex`) is highlighted on the map (ActiveMarker).
  * On a download error a <Loading> with a Try again button replaces the map. The back bar (no logo) is HeaderBack.
  */
 
-import { View } from "react-native" // Containers
+import { View, useWindowDimensions } from "react-native" // Containers, screen height (visible map band)
+import { useSafeAreaInsets } from "react-native-safe-area-context" // Top inset (header height)
 import { useLocalSearchParams } from "expo-router" // Route params (id, title)
-import { useCallback, useRef, useState } from "react" // Stable marker handler, map ref, local state
+import { useCallback, useMemo, useRef, useState } from "react" // Stable handlers, points, map ref, local state
 
 import HeaderBack from "@/src/layouts/HeaderBack" // Back bar
 import useFetch from "@/src/hooks/useFetch" // Downloads the tour JSON
@@ -29,26 +32,31 @@ import useTransitionEnd from "@/src/hooks/useTransitionEnd" // Waits for the pus
 import useUserLocation from "@/src/hooks/useUserLocation" // Foreground location permission and position
 import useTourIntro from "@/src/hooks/useTourIntro" // Fly-over intro state machine
 import Map from "@/src/components/map/Map" // Interactive map
+import type { MapHandle } from "@/src/components/map/Map" // Imperative handle of the map
 import MapModal from "@/src/components/map/MapModal" // Bottom sheet with the details of a point
 import TourRadar from "@/src/components/map/TourRadar" // Loading overlay
-import type { TourPlace, TourPoint } from "@/src/types/map" // Pressed point (+ logo) / tour point
+import type { TourPoint } from "@/src/types/map" // Tour point
 
-// Logo of the "fpolln" group (shown in the modal)
-const logo_fresh = require("@/assets/images/logo_fresh.png")
-// Logo of the "kosmo12" and "kosmo15" groups
-const logo_kosmo = require("@/assets/images/logo_kosmo.png")
+// Height of the back bar below the safe area (px, HeaderBack h-14)
+const HEADER_HEIGHT = 56
+// Part of the screen left to the map above the sheet (the sheet takes 75%)
+const MAP_BAND = 0.25
 
 // Screen of the route
 export default function Screen() {
    // States
-   // Point shown in the modal
-   const [place, setPlace] = useState<TourPlace | null>(null)
-   // True while the modal is open
-   const [showModal, setShowModal] = useState(false)
+   // Index of the point the modal opened on, null when it is closed
+   const [selected, setSelected] = useState<number | null>(null)
+   // Index of the point shown in the modal (highlighted on the map), null when it is closed
+   const [activeIndex, setActiveIndex] = useState<number | null>(null)
    // True once the push animation is over
    const { isTransitionEnd } = useTransitionEnd()
-   // Imperative handle of the map (camera flights by the intro)
-   const mapRef = useRef(null)
+   // Imperative handle of the map (camera flights by the intro, camera follows the sheet)
+   const mapRef = useRef<MapHandle>(null)
+   // Screen height and top inset: middle of the map band visible above the sheet
+   const { height } = useWindowDimensions()
+   const insets = useSafeAreaInsets()
+   const focusY = (insets.top + HEADER_HEIGHT + height * MAP_BAND) / 2
 
    // Hooks
    // Route params
@@ -67,24 +75,31 @@ export default function Screen() {
    // Intro state and handlers (see hooks/useTourIntro.tsx)
    const intro = useTourIntro(isMapShown ? data : null, mapRef, isMapShown)
 
-   // Handle map's marker press (stable: the markers are memoized)
-   // Called with the pressed point: picks the group logo and opens the modal
-   const handleMarkerPress = useCallback((point: TourPoint) => {
-      // Logo of the point group, none by default
-      let logo = null
-      switch (point.group) {
-         case "fpolln":
-            logo = logo_fresh
-            break
-         case "kosmo15":
-         case "kosmo12":
-            logo = logo_kosmo
-            break
-      }
+   // Tour points (empty while loading)
+   const points = useMemo<TourPoint[]>(() => (isMapShown ? data.points : []), [isMapShown, data])
 
-      setPlace({ ...point, logo })
-      setShowModal(true)
-   }, [])
+   // The point is highlighted and the map camera pans so it lands in the visible band above the sheet
+   const handlePointChange = useCallback(
+      (index: number) => {
+         const point = points[index]
+         if (!point) return
+         setActiveIndex(index)
+         mapRef.current?.focusPoint({ latitude: point.geo.lat, longitude: point.geo.lng }, focusY)
+      },
+      [points, focusY],
+   )
+
+   // Handle map's marker press (stable while the tour is the same: the markers are memoized)
+   // Called with the pressed point: opens the modal on it and centers it above the sheet
+   const handleMarkerPress = useCallback(
+      (point: TourPoint) => {
+         const index = points.indexOf(point)
+         if (index < 0) return
+         setSelected(index)
+         handlePointChange(index)
+      },
+      [points, handlePointChange],
+   )
 
    // HeaderBack, then the map + radar (or the error), then the modal outside the container so it covers the screen
    return (
@@ -111,6 +126,7 @@ export default function Screen() {
                         region={intro.region}
                         onMapReady={intro.onMapReady}
                         showMarkers={intro.showMarkers}
+                        activeIndex={activeIndex}
                      />
                   )}
                   {intro.isOverlayVisible && (
@@ -122,11 +138,16 @@ export default function Screen() {
                </>
             )}
          </View>
-         {showModal && place && (
+         {selected !== null && points[selected] && (
             <MapModal
-               place={place}
+               points={points}
+               index={selected}
+               onIndexChange={handlePointChange}
                userLocation={location}
-               onClose={() => setShowModal(false)}
+               onClose={() => {
+                  setSelected(null)
+                  setActiveIndex(null)
+               }}
             />
          )}
       </>

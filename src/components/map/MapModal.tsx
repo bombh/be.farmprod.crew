@@ -1,77 +1,222 @@
 /**
  * MapModal.tsx
  *
- * Bottom sheet (@gorhom/bottom-sheet) showing the details of the tour point pressed on the map. Opened by
- * app/(drawer)/tours/detail.tsx when a marker is pressed (it mounts the modal with the `place`), and removed from
- * there when `onClose` is called.
+ * Bottom sheet (@gorhom/bottom-sheet) showing the details of a tour point. Opened by app/(drawer)/tours/detail.tsx
+ * when a marker is pressed (it mounts the modal with the tour points and the pressed index), and removed from there
+ * when `onClose` is called.
  *
- * Content: the artwork image full size (from map.farmprod.be/.../img/art/<image>), and over its bottom a translucent
- * black block with the group logo (when `place.logo`), the title in the marker font, the place name, the optional
- * comment and the walking distance from the user (haversine distance from utils/geo.ts, only when the user position
- * is known). A small indicator line at the top, and a round button at the top right that opens the system maps app
- * (Apple Maps `maps://` on iOS, `geo:` on Android) on the place.
- * The sheet opens at one snap point (75% of the screen), can be dragged down to close (onClose), and has a backdrop
- * that blocks touches behind it.
+ * Content: the artwork photo full size (map.farmprod.be/.../img/art/<image>, drawn by TourFilmstrip.tsx), and over
+ * its bottom a translucent black block with the group logo ("fpolln" -> Fresh logo, "kosmo12" / "kosmo15" -> Kosmo
+ * logo), the title in the marker font, the place name, the optional comment and the walking distance from the user
+ * (haversine distance from utils/geo.ts, only when the user position is known); at the very bottom of the block, a
+ * progress bar of the tour (TourProgress.tsx). At the top: the indicator line and a round button that opens the system
+ * maps app (Apple Maps `maps://` on iOS, `geo:` on Android) on the place.
  *
- * Props: place (TourPlace), onClose, userLocation (optional).
+ * Previous / next ("Pellicule cascade", hooks/useTourFilmstrip.tsx), in the order of the tour JSON: white chevrons in
+ * the black block, or a horizontal swipe on the sheet. The photo shrinks into a filmstrip of the neighbor points that
+ * slides to the new one and grows back (the sheet has no background: the dimmed map shows around the thumbnails); the lines of the block leave upward, the block goes down out of the sheet and
+ * comes back up with the new point, its lines coming in from below one after the other with a small bounce.
+ * `onIndexChange` tells the screen the new point as soon as the transition starts (the map follows).
+ * The sheet opens at one snap point (75% of the screen), can be dragged down to close (onClose; its pan fails on a
+ * horizontal move so the swipe is ours), and has a backdrop that blocks touches behind it.
+ *
+ * Props: points (tour points), index (point shown at opening), onIndexChange, onClose, userLocation (optional).
  */
 
-// Layout; Platform.select for the maps URL scheme; Linking opens the maps app
-import { View, Text, Pressable, Platform, Linking } from "react-native"
-import { useCallback, useMemo } from "react" // Memoized snap points and backdrop renderer
+// Layout; Platform.select for the maps URL scheme; Linking opens the maps app; layout event type; screen size
+import { View, Text, Pressable, Platform, Linking, useWindowDimensions } from "react-native"
+import type { LayoutChangeEvent } from "react-native"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react" // Snap points, renderers, local state
+import type { ReactNode } from "react" // Children of a line
 import BottomSheet, { BottomSheetBackdrop } from "@gorhom/bottom-sheet" // Sheet and its dimmed backdrop
 import type { BottomSheetBackdropProps } from "@gorhom/bottom-sheet" // Props given to the backdrop renderer
-import { Image } from "expo-image" // Artwork image and group logo
+import { GestureDetector } from "react-native-gesture-handler" // Previous / next swipe
+import Animated, { Easing, useAnimatedStyle } from "react-native-reanimated" // Block and lines
+import type { SharedValue } from "react-native-reanimated" // Timelines of the lines
+import { Image } from "expo-image" // Group logo
 import FontAwesome6 from "@react-native-vector-icons/fontawesome6" // Walking icons
+import MaterialIcons from "@react-native-vector-icons/material-icons" // Chevrons (same as the Works)
 import { getDistance, formatDistance } from "@/src/utils/geo" // Distance between user and place, formatted
 import type { Coordinates } from "@/src/utils/geo" // User position shape
-import type { TourPlace } from "@/src/types/map" // Pressed point (+ group logo)
-import useThemeColors from "@/src/hooks/useThemeColors" // Sheet background color
+import type { TourPoint } from "@/src/types/map" // Tour point
+import useTourFilmstrip, {
+   LINE_IN_DELAY,
+   LINE_IN_MS,
+   LINE_IN_OFFSET,
+   LINE_IN_STAGGER,
+   LINE_OUT_MS,
+   LINE_OUT_OFFSET,
+   LINE_OUT_STAGGER,
+   PAN_ACTIVATION,
+} from "@/src/hooks/useTourFilmstrip" // Previous / next transition
+import TourFilmstrip from "./TourFilmstrip" // Photos (filmstrip)
+import TourProgress from "./TourProgress" // Progress bar
 
-// Local image shown while the artwork loads
-const placeholder = require("@/assets/images/placeholder.png")
+// Logo of the "fpolln" group
+const logo_fresh = require("@/assets/images/logo_fresh.png")
+// Logo of the "kosmo12" and "kosmo15" groups
+const logo_kosmo = require("@/assets/images/logo_kosmo.png")
 
-// place: point to show; onClose: called when the sheet is closed; userLocation: for the distance
+// Snap point of the sheet (fraction of the screen height)
+const SHEET_RATIO = 0.75
+// Chevron touch area and icon size (px), as the Works previous / next
+const CHEVRON_SIZE = 44
+const CHEVRON_ICON = 32
+
+// Logo of a point group, null when the group has none
+const groupLogo = (group: string) => {
+   switch (group) {
+      case "fpolln":
+         return logo_fresh
+      case "kosmo12":
+      case "kosmo15":
+         return logo_kosmo
+      default:
+         return null
+   }
+}
+
+// Easing of the lines: leaving (accelerate), arriving (small bounce past the place)
+const lineOutEasing = Easing.in(Easing.quad)
+const lineInEasing = Easing.bezierFn(0.3, 1.5, 0.5, 1)
+
+// One line of the block: leaves upward on outT, comes in from below on inT, `rank` = its order in the block
+const CascadeLine = ({
+   rank,
+   outT,
+   inT,
+   onLayout,
+   children,
+}: {
+   rank: number
+   outT: SharedValue<number>
+   inT: SharedValue<number>
+   onLayout?: (event: LayoutChangeEvent) => void
+   children: ReactNode
+}) => {
+   const style = useAnimatedStyle(() => {
+      const out = lineOutEasing(Math.min(1, Math.max(0, (outT.get() - rank * LINE_OUT_STAGGER) / LINE_OUT_MS)))
+      const arrival = Math.min(1, Math.max(0, (inT.get() - LINE_IN_DELAY - rank * LINE_IN_STAGGER) / LINE_IN_MS))
+      const bounce = lineInEasing(arrival)
+      return {
+         opacity: (1 - out) * Math.min(1, bounce),
+         transform: [{ translateY: -LINE_OUT_OFFSET * out + LINE_IN_OFFSET * (1 - bounce) }],
+      }
+   })
+   return (
+      <Animated.View
+         style={style}
+         onLayout={onLayout}
+      >
+         {children}
+      </Animated.View>
+   )
+}
+
+// Builds the maps app URL (search query with the label at the coordinates) and opens it
+const openMaps = (point: TourPoint) => {
+   const latLng = `${point.geo.lat},${point.geo.lng}`
+   const label = encodeURIComponent(point.place)
+   const url = Platform.select({
+      // Apple Plans
+      ios: `maps://0,0?q=${label}@${latLng}`,
+      // Default maps app (Google Maps...)
+      android: `geo:0,0?q=${latLng}(${label})`,
+      // Web: Google Maps in a new tab
+      default: `https://www.google.com/maps/search/?api=1&query=${latLng}`,
+   })
+   Linking.openURL(url)
+}
+
+// See header
 const MapModal = ({
-   place,
+   points,
+   index,
+   onIndexChange,
    onClose,
    userLocation = null,
 }: {
-   // Point to detail
-   place: TourPlace
+   // All the points of the tour (previous / next order)
+   points: TourPoint[]
+   // Point shown when the sheet opens
+   index: number
+   // Called with the new point when a previous / next transition starts
+   onIndexChange?: (index: number) => void
    // Called when the sheet is dismissed
    onClose: () => void
    // User position; without it the distance is not shown
    userLocation?: Coordinates | null
 }) => {
    // Single snap point: the sheet takes 75% of the screen height
-   const snapPoints = useMemo(() => ["75%"], [])
-   // Theme colors (surface)
-   const theme = useThemeColors()
+   const snapPoints = useMemo(() => [`${SHEET_RATIO * 100}%`], [])
+   // Screen size: first estimate of the sheet content size (replaced by its layout)
+   const window = useWindowDimensions()
+   const [size, setSize] = useState({ width: window.width, height: window.height * SHEET_RATIO })
 
-   // Distance as the crow flies from the user to the place
-   // Formatted distance ("350 m", "1.2 km") or null
+   // Point the transition goes to (progress bar, chevrons, photos window) and point shown in the block
+   const [active, setActive] = useState(index)
+   const [shown, setShown] = useState(index)
+   // Chevrons: vertical position (centered on the name line)
+   const [chevronTop, setChevronTop] = useState(0)
+
+   // Latest onIndexChange (the transition keeps a stable callback)
+   const indexChange = useRef(onIndexChange)
+   useEffect(() => {
+      indexChange.current = onIndexChange
+   })
+   const handleActive = useCallback((to: number) => {
+      setActive(to)
+      indexChange.current?.(to)
+   }, [])
+
+   // Previous / next transition
+   const film = useTourFilmstrip({
+      index,
+      count: points.length,
+      width: size.width,
+      height: size.height,
+      onActive: handleActive,
+      onSwap: setShown,
+   })
+   const { markSwapRendered } = film
+
+   // The new point is rendered in the block (hidden out of the sheet): it can come back
+   const renderedShown = useRef(index)
+   useEffect(() => {
+      if (renderedShown.current === shown) return
+      renderedShown.current = shown
+      markSwapRendered()
+   }, [shown, markSwapRendered])
+
+   // Point in the block
+   const place = points[shown]
+   const logo = groupLogo(place.group)
+   // Distance as the crow flies from the user to the place: formatted ("350 m", "1.2 km") or null
    const distance =
       userLocation && place.geo
          ? formatDistance(getDistance(userLocation, { latitude: place.geo.lat, longitude: place.geo.lng }))
          : null
+   // Order of the lines in the block (the logo is not always there)
+   const nameRank = logo ? 1 : 0
 
-   // Open Maps/Plan to visit
-   // Builds the platform maps URL (search query with the label at the coordinates) and opens it
-   const openURL = (point: TourPlace) => {
-      const latLng = `${point.geo.lat},${point.geo.lng}`
-      const label = encodeURIComponent(point.place)
-      const url = Platform.select({
-         // Apple Plans
-         ios: `maps://0,0?q=${label}@${latLng}`,
-         // Default maps app (Google Maps...)
-         android: `geo:0,0?q=${latLng}(${label})`,
-         // Web: Google Maps in a new tab
-         default: `https://www.google.com/maps/search/?api=1&query=${latLng}`,
-      })
-
-      Linking.openURL(url)
-   }
+   // Black block: moved down / up by the transition, its height is used to leave the sheet
+   // (only the shared values are read in the worklet: the whole `film` object holds the gesture, which cannot be copied)
+   const { blockY, blockHeight } = film
+   const blockStyle = useAnimatedStyle(() => ({ transform: [{ translateY: blockY.get() }] }))
+   const handleBlockLayout = useCallback(
+      (event: LayoutChangeEvent) => blockHeight.set(event.nativeEvent.layout.height),
+      [blockHeight],
+   )
+   // Chevrons centered on the name line
+   const handleNameLayout = useCallback((event: LayoutChangeEvent) => {
+      const { y, height } = event.nativeEvent.layout
+      setChevronTop(y + height / 2 - CHEVRON_SIZE / 2)
+   }, [])
+   // Sheet content size (geometry of the filmstrip)
+   const handleContentLayout = useCallback((event: LayoutChangeEvent) => {
+      const { width, height } = event.nativeEvent.layout
+      setSize((old) => (old.width === width && old.height === height ? old : { width, height }))
+   }, [])
 
    // Render backdrop for Bottom Sheet
    // Dimmed backdrop visible from index 0, which swallows touches
@@ -87,7 +232,12 @@ const MapModal = ({
       [],
    )
 
-   // Sheet with dynamic sizing off and pan-down-to-close; no handle component (a custom indicator line is drawn)
+   const hasPrevious = active > 0
+   const hasNext = active < points.length - 1
+
+   // Sheet with dynamic sizing off and pan-down-to-close; no handle component (a custom indicator line is drawn).
+   // Its pan fails on a horizontal move: the previous / next swipe takes it. No background: at rest the photo covers
+   // the whole sheet, and during previous / next the dimmed map shows around the thumbnails
    return (
       <BottomSheet
          snapPoints={snapPoints}
@@ -96,80 +246,168 @@ const MapModal = ({
          enablePanDownToClose={true}
          onClose={onClose}
          backdropComponent={renderBackdrop}
-         backgroundStyle={{ backgroundColor: theme.surface }}
+         backgroundStyle={{ backgroundColor: "transparent" }}
          handleComponent={null}
+         activeOffsetY={[-PAN_ACTIVATION, PAN_ACTIVATION]}
+         failOffsetX={[-PAN_ACTIVATION, PAN_ACTIVATION]}
       >
-         <View className="flex-1 relative bg-white dark:bg-neutral-900 rounded-t-xl overflow-hidden">
-            {/* Image */}
-            <Image
-               source={{
-                  uri: `https://map.farmprod.be/street-art-map-olln/public/img/art/${place.image}`,
-               }}
-               className="w-full h-full rounded-t-xl"
-               placeholder={placeholder}
-               placeholderContentFit="cover"
-               transition={500}
-               accessibilityLabel={place.name ? `Artwork: ${place.name}` : "Artwork"}
-            />
-
-            {/* Text */}
-            <View className="bg-black/60 absolute m-0 p-5 pb-12 w-full rounded-xl rounded-b-none bottom-0">
-               {place.logo && (
-                  <Image
-                     source={place.logo}
-                     className="w-28 h-28 mx-auto mb-4"
-                     accessible={false}
-                  />
-               )}
-               <Text
-                  className="text-white font-marker text-center text-xl"
-                  accessibilityRole="header"
-               >
-                  {place.name}
-               </Text>
-
-               <Text className="text-white text-center mt-2 text-md">{place.place}</Text>
-
-               {place.comment && <Text className="text-white text-center mt-2 text-xs">{place.comment}</Text>}
-
-               {distance && (
-                  <View className="flex-row items-center justify-center gap-2 mt-3">
-                     <FontAwesome6
-                        name="person-walking"
-                        iconStyle="solid"
-                        size={14}
-                        color="white"
-                     />
-                     <Text
-                        className="text-white text-center text-sm"
-                        accessibilityLabel={`${distance} from your location`}
-                     >
-                        {distance}
-                     </Text>
-                  </View>
-               )}
-            </View>
-
-            {/* Indicator line */}
-            <View className="flex absolute top-2 items-center w-full">
-               <View className="bg-white/50 w-12 h-1 rounded-sm"></View>
-            </View>
-
-            {/* Open Maps app */}
-            <Pressable
-               onPress={() => openURL(place)}
-               accessibilityRole="button"
-               accessibilityLabel={`Directions to ${place.place || place.name || "this place"}`}
-               className="absolute bg-black/70 active:bg-black top-5 right-5 w-16 h-16 rounded-full flex items-center justify-center"
+         <GestureDetector gesture={film.gesture}>
+            <View
+               className="flex-1 relative rounded-t-xl overflow-hidden"
+               onLayout={handleContentLayout}
             >
-               <FontAwesome6
-                  name="person-walking-arrow-right"
-                  iconStyle="solid"
-                  size={28}
-                  color="white"
+               {/* Photos */}
+               <TourFilmstrip
+                  points={points}
+                  around={active}
+                  geometry={film.geometry}
+                  f={film.f}
+                  p={film.p}
                />
-            </Pressable>
-         </View>
+
+               {/* Text */}
+               <Animated.View
+                  className="bg-black/60 absolute m-0 px-11 pt-5 pb-12 w-full rounded-xl rounded-b-none bottom-0"
+                  style={blockStyle}
+                  onLayout={handleBlockLayout}
+               >
+                  {logo && (
+                     <CascadeLine
+                        rank={0}
+                        outT={film.outT}
+                        inT={film.inT}
+                     >
+                        <Image
+                           source={logo}
+                           className="w-28 h-28 mx-auto mb-4"
+                           accessible={false}
+                        />
+                     </CascadeLine>
+                  )}
+                  <CascadeLine
+                     rank={nameRank}
+                     outT={film.outT}
+                     inT={film.inT}
+                     onLayout={handleNameLayout}
+                  >
+                     <Text
+                        className="text-white font-marker text-center text-xl"
+                        accessibilityRole="header"
+                     >
+                        {place.name}
+                     </Text>
+                  </CascadeLine>
+
+                  <CascadeLine
+                     rank={nameRank + 1}
+                     outT={film.outT}
+                     inT={film.inT}
+                  >
+                     <Text className="text-white text-center mt-2 text-md">{place.place}</Text>
+                  </CascadeLine>
+
+                  {place.comment && (
+                     <CascadeLine
+                        rank={nameRank + 2}
+                        outT={film.outT}
+                        inT={film.inT}
+                     >
+                        <Text className="text-white text-center mt-2 text-xs">{place.comment}</Text>
+                     </CascadeLine>
+                  )}
+
+                  {distance && (
+                     <CascadeLine
+                        rank={nameRank + (place.comment ? 3 : 2)}
+                        outT={film.outT}
+                        inT={film.inT}
+                     >
+                        <View className="flex-row items-center justify-center gap-2 mt-3">
+                           <FontAwesome6
+                              name="person-walking"
+                              iconStyle="solid"
+                              size={14}
+                              color="white"
+                           />
+                           <Text
+                              className="text-white text-center text-sm"
+                              accessibilityLabel={`${distance} from your location`}
+                           >
+                              {distance}
+                           </Text>
+                        </View>
+                     </CascadeLine>
+                  )}
+
+                  {/* Previous / next: white chevrons on the name line */}
+                  {points.length > 1 && (
+                     <>
+                        <Pressable
+                           onPress={() => film.goTo(active - 1)}
+                           disabled={!hasPrevious}
+                           accessibilityRole="button"
+                           accessibilityLabel="Previous artwork"
+                           hitSlop={8}
+                           className={`absolute left-0 w-11 h-11 items-center justify-center active:opacity-50 ${hasPrevious ? "" : "opacity-0"}`}
+                           style={{ top: chevronTop }}
+                        >
+                           <MaterialIcons
+                              name="chevron-left"
+                              size={CHEVRON_ICON}
+                              color="white"
+                           />
+                        </Pressable>
+                        <Pressable
+                           onPress={() => film.goTo(active + 1)}
+                           disabled={!hasNext}
+                           accessibilityRole="button"
+                           accessibilityLabel="Next artwork"
+                           hitSlop={8}
+                           className={`absolute right-0 w-11 h-11 items-center justify-center active:opacity-50 ${hasNext ? "" : "opacity-0"}`}
+                           style={{ top: chevronTop }}
+                        >
+                           <MaterialIcons
+                              name="chevron-right"
+                              size={CHEVRON_ICON}
+                              color="white"
+                           />
+                        </Pressable>
+                     </>
+                  )}
+
+                  {/* Position in the tour, at the bottom of the block */}
+                  {points.length > 1 && (
+                     <TourProgress
+                        count={points.length}
+                        active={active}
+                     />
+                  )}
+               </Animated.View>
+
+               {/* Indicator line */}
+               <View
+                  pointerEvents="none"
+                  className="flex absolute top-2 items-center w-full"
+               >
+                  <View className="bg-white/50 w-12 h-1 rounded-sm"></View>
+               </View>
+
+               {/* Open Maps app */}
+               <Pressable
+                  onPress={() => openMaps(place)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Directions to ${place.place || place.name || "this place"}`}
+                  className="absolute bg-black/70 active:bg-black top-5 right-5 w-16 h-16 rounded-full flex items-center justify-center"
+               >
+                  <FontAwesome6
+                     name="person-walking-arrow-right"
+                     iconStyle="solid"
+                     size={28}
+                     color="white"
+                  />
+               </Pressable>
+            </View>
+         </GestureDetector>
       </BottomSheet>
    )
 }

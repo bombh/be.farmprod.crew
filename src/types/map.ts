@@ -40,12 +40,6 @@ export interface TourPoint {
    comment?: string
 }
 
-// Point shown in the map modal: the pressed point and the logo of its group (null without)
-export interface TourPlace extends TourPoint {
-   // `require()` id of the group's logo image, null/undefined when the group has no logo
-   logo?: number | null
-}
-
 // Initial camera of the map
 export interface TourParam {
    // Center the map opens on
