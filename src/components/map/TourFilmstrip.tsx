@@ -5,11 +5,13 @@
  * filmstrip driven by hooks/useTourFilmstrip.tsx. Each cell goes from "full photo" (p = 0, side by side, one sheet
  * width apart: only the centered one is on screen) to "thumbnail of the strip" (p = 1), placed by its distance to the
  * centered point `f`. At rest the centered cell is the photo of the sheet, so there is no handoff.
- * Only the points around `around` are mounted (they also preload the neighbor photos). Ignores touches.
+ * Only the cells around `around` are mounted (they also preload the neighbor photos). The tour loops: a cell is a
+ * virtual strip index, showing the point at that index wrapped into the tour (a short tour can show a point twice).
+ * Ignores touches.
  *
  * Cell rect and shade: lib/filmstrip.ts (same as the Works filmstrip).
  *
- * Props: points (images), around (index the mounted window is centered on), geometry (useTourFilmstrip), f, p.
+ * Props: points (images), around (virtual index the mounted window is centered on), geometry (useTourFilmstrip), f, p.
  */
 
 import { memo, useMemo } from "react" // Cells re-rendered only when their point changes, stable image source
@@ -18,6 +20,7 @@ import Animated, { useAnimatedStyle } from "react-native-reanimated"
 import type { SharedValue } from "react-native-reanimated" // Types of the shared value props
 import { Image } from "expo-image" // Artwork photo
 
+import { wrapIndex } from "@/src/hooks/useTourFilmstrip" // Point at a virtual index
 import type { TourFilmGeometry } from "@/src/hooks/useTourFilmstrip" // Sizes of the strip
 import { cellStyle, sideShade } from "@/src/lib/filmstrip" // Rect and shade of a cell
 import type { TourPoint } from "@/src/types/map" // Tour point (image, name)
@@ -25,7 +28,7 @@ import type { TourPoint } from "@/src/types/map" // Tour point (image, name)
 // Local image shown while a photo loads
 const placeholder = require("@/assets/images/placeholder.png")
 
-// Mounted points on each side of `around`
+// Mounted cells on each side of `around`
 const WINDOW = 2
 
 // URL of the photo of a point
@@ -84,21 +87,20 @@ const TourFilmstrip = ({
    f,
    p,
 }: FilmValues & { points: TourPoint[]; around: number; geometry: TourFilmGeometry }) => {
-   // Mounted window of points
-   const first = Math.max(0, around - WINDOW)
-   const last = Math.min(points.length - 1, around + WINDOW)
-   const cells = points.slice(first, last + 1)
+   // Mounted window of virtual indexes (a single point has no neighbors)
+   const reach = points.length > 1 ? WINDOW : 0
+   const cells = Array.from({ length: reach * 2 + 1 }, (_, offset) => around - reach + offset)
 
    return (
       <Animated.View
          pointerEvents="none"
          className="absolute inset-0"
       >
-         {cells.map((point, offset) => (
+         {cells.map((index) => (
             <FilmCell
-               key={first + offset}
-               index={first + offset}
-               point={point}
+               key={index}
+               index={index}
+               point={points[wrapIndex(index, points.length)]}
                geometry={geometry}
                f={f}
                p={p}

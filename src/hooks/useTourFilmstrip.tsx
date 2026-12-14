@@ -15,9 +15,11 @@
  *    small bounce (inT).
  * The JS is told the target point as soon as the transition starts (`active`: progress bar, chevrons, photos window;
  * onIndexChange: map camera).
+ * The tour loops: after the last point comes the first (and before the first, the last), with the same one-thumbnail
+ * slide. So the strip position (f, `current`, `active`) is a "virtual" index that is not bounded, and the point it
+ * shows is that index wrapped into the tour (`wrapIndex`).
  * With a finger on the sheet (gesture): the photo shrinks and the block goes down as the finger moves, the strip
- * follows the finger (resistance at the ends), and on release it snaps to the nearest point (velocity projected)
- * or back.
+ * follows the finger, and on release it snaps to the nearest point (velocity projected) or back.
  * Reduced motion: no filmstrip and no gesture, the point is swapped at once.
  * Sizes, timings and swipe maths of the strip are shared with the Works filmstrip (lib/filmstrip.ts).
  */
@@ -82,6 +84,12 @@ const MAX_LINES = 5
 // Whole timelines of the lines (ms)
 const LINES_OUT_TOTAL = LINE_OUT_STAGGER * (MAX_LINES - 1) + LINE_OUT_MS
 const LINES_IN_TOTAL = LINE_IN_DELAY + LINE_IN_STAGGER * (MAX_LINES - 1) + LINE_IN_MS
+
+// Point of the tour (0 -> count - 1) at a virtual strip index (worklet)
+export const wrapIndex = (index: number, count: number) => {
+   "worklet"
+   return ((index % count) + count) % count
+}
 
 // Geometry of the strip for the sheet size
 const tourFilmGeometry = (width: number, height: number) => ({
@@ -156,7 +164,7 @@ const useTourPan = ({
             })
             .onUpdate((event) => {
                if (!dragging.get()) return
-               const drag = dragStrip(geometry, event.translationX, current.get(), lastIndex.get())
+               const drag = dragStrip(geometry, event.translationX, current.get(), lastIndex.get(), true)
                p.set(drag.shrink)
                f.set(drag.f)
                // The block goes down as the photo shrinks
@@ -173,6 +181,7 @@ const useTourPan = ({
                   from,
                   lastIndex.get(),
                   p.get(),
+                  true,
                )
                if (to === from) cancel(v0)
                else commit(to, v0, true)
@@ -188,7 +197,7 @@ const useTourFilmstrip = ({ index, count, width, height, onIndexChange }: TourFi
    // OS setting "reduce motion"
    const reduceMotion = useReducedMotion()
 
-   // Centered point of the strip (fractional index of the tour)
+   // Centered point of the strip (fractional virtual index, see header)
    const f = useSharedValue(index)
    // 0 = full photo, 1 = filmstrip
    const p = useSharedValue(0)
@@ -202,7 +211,7 @@ const useTourFilmstrip = ({ index, count, width, height, onIndexChange }: TourFi
    const busy = useSharedValue(0)
    // A finger drives the strip
    const dragging = useSharedValue(0)
-   // Point the strip goes to (current from the start of the transition), last index (read by the worklets)
+   // Virtual index the strip goes to (current from the start of the transition), last index (read by the worklets)
    const current = useSharedValue(index)
    const lastIndex = useSharedValue(count - 1)
    // The thumbnail must grow when the strip gets close to the target
@@ -210,7 +219,7 @@ const useTourFilmstrip = ({ index, count, width, height, onIndexChange }: TourFi
    // Parts done before the block comes back: thumbnail growing + new point rendered in the block
    const partsDone = useSharedValue(0)
 
-   // Point the transition goes to (progress bar, chevrons, photos window) and point shown in the block
+   // Virtual index the transition goes to (progress bar, chevrons, photos window) and point shown in the block
    const [active, setActive] = useState(index)
    const [shown, setShown] = useState(index)
 
@@ -219,9 +228,9 @@ const useTourFilmstrip = ({ index, count, width, height, onIndexChange }: TourFi
    useEffect(() => {
       indexChange.current = onIndexChange
    })
-   const activeJS = useCallback((to: number) => {
+   const activeJS = useCallback((to: number, point: number) => {
       setActive(to)
-      indexChange.current?.(to)
+      indexChange.current?.(point)
    }, [])
 
    // The tour changed: keep the worklets in sync
@@ -249,18 +258,19 @@ const useTourFilmstrip = ({ index, count, width, height, onIndexChange }: TourFi
          if (partsDone.get() === 2) rise()
       }
 
-      // Goes to the point at index `to`: v0 = initial strip velocity, fromDrag = the finger already shrank the photo
+      // Goes to the virtual index `to`: v0 = initial strip velocity, fromDrag = the finger already shrank the photo
       const commit = (to: number, v0: number, fromDrag: boolean) => {
          "worklet"
+         const point = wrapIndex(to, lastIndex.get() + 1)
          busy.set(1)
          current.set(to)
          partsDone.set(0)
-         scheduleOnRN(activeJS, to)
+         scheduleOnRN(activeJS, to, point)
 
          // Reduced motion: no strip, the point is swapped at once (its render ends the transition)
          if (reduceMotion) {
             f.set(to)
-            scheduleOnRN(setShown, to)
+            scheduleOnRN(setShown, point)
             return
          }
 
@@ -274,7 +284,7 @@ const useTourFilmstrip = ({ index, count, width, height, onIndexChange }: TourFi
                   blockHeight.get() + DROP_MARGIN,
                   { duration: fromDrag ? DROP_DRAG_MS : DROP_MS, easing: EASE_IN },
                   (finished) => {
-                     if (finished) scheduleOnRN(setShown, to)
+                     if (finished) scheduleOnRN(setShown, point)
                   },
                ),
             ),
@@ -297,7 +307,21 @@ const useTourFilmstrip = ({ index, count, width, height, onIndexChange }: TourFi
       }
 
       return { commit, cancel, partDone }
-   }, [reduceMotion, activeJS, f, p, blockY, blockHeight, outT, inT, busy, current, expandPending, partsDone])
+   }, [
+      reduceMotion,
+      activeJS,
+      f,
+      p,
+      blockY,
+      blockHeight,
+      outT,
+      inT,
+      busy,
+      current,
+      lastIndex,
+      expandPending,
+      partsDone,
+   ])
 
    // Near the target, the centered thumbnail grows back into the photo
    const { partDone } = worklets
@@ -311,10 +335,10 @@ const useTourFilmstrip = ({ index, count, width, height, onIndexChange }: TourFi
       },
    )
 
-   // Previous / next buttons (JS): ignored while a transition runs or out of the tour
+   // Previous / next buttons (JS), virtual index `to`: ignored while a transition runs or with a single point
    const goTo = useCallback(
       (to: number) => {
-         if (busy.get() || to < 0 || to >= count) return
+         if (busy.get() || count < 2) return
          // Taken now, so a second press in the same frame is ignored too
          busy.set(1)
          scheduleOnUI(worklets.commit, to, 0, false)

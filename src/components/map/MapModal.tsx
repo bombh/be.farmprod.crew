@@ -12,11 +12,12 @@
  * progress bar of the tour (TourProgress.tsx). At the top: the indicator line and a round button that opens the system
  * maps app (Apple Maps `maps://` on iOS, `geo:` on Android) on the place.
  *
- * Previous / next ("Pellicule cascade", hooks/useTourFilmstrip.tsx), in the order of the tour JSON: white chevrons in
- * the black block, or a horizontal swipe on the sheet. The photo shrinks into a filmstrip of the neighbor points that
- * slides to the new one and grows back (the sheet has no background: the dimmed map shows around the thumbnails); the
- * lines of the block leave upward, the block goes down out of the sheet and comes back up with the new point, its
- * lines coming in from below one after the other with a small bounce.
+ * Previous / next ("Pellicule cascade", hooks/useTourFilmstrip.tsx), in the order of the tour JSON, looping (after
+ * the last point comes the first): white chevrons in the black block, always shown (centered on the group logo, or on
+ * the name line when the group has none), or a horizontal swipe on the sheet. The photo shrinks into a filmstrip of
+ * the neighbor points that slides to the new one and grows back (the sheet has no background: the dimmed map shows
+ * around the thumbnails); the lines of the block leave upward, the block goes down out of the sheet and comes back up
+ * with the new point, its lines coming in from below one after the other with a small bounce.
  * `onIndexChange` tells the screen the new point as soon as the transition starts (the map follows).
  * The sheet opens at one snap point (75% of the screen), can be dragged down to close (onClose; its pan fails on a
  * horizontal move so the swipe is ours), and has a backdrop that blocks touches behind it.
@@ -48,7 +49,8 @@ import useTourFilmstrip, {
    LINE_OUT_MS,
    LINE_OUT_OFFSET,
    LINE_OUT_STAGGER,
-} from "@/src/hooks/useTourFilmstrip" // Previous / next transition
+   wrapIndex,
+} from "@/src/hooks/useTourFilmstrip" // Previous / next transition, point at a virtual index
 import { PAN_ACTIVATION } from "@/src/lib/filmstrip" // Swipe threshold (the sheet pan gives way to it)
 import TourFilmstrip from "./TourFilmstrip" // Photos (filmstrip)
 import TourProgress from "./TourProgress" // Progress bar
@@ -90,12 +92,14 @@ const CascadeLine = ({
    rank,
    outT,
    inT,
+   className,
    onLayout,
    children,
 }: {
    rank: number
    outT: SharedValue<number>
    inT: SharedValue<number>
+   className?: string
    onLayout?: (event: LayoutChangeEvent) => void
    children: ReactNode
 }) => {
@@ -110,6 +114,7 @@ const CascadeLine = ({
    })
    return (
       <Animated.View
+         className={className}
          style={style}
          onLayout={onLayout}
       >
@@ -156,8 +161,9 @@ const MapModal = ({
    const window = useWindowDimensions()
    const [size, setSize] = useState({ width: window.width, height: window.height * SHEET_RATIO })
 
-   // Chevrons: vertical position (centered on the name line)
-   const [chevronTop, setChevronTop] = useState(0)
+   // Vertical centers of the logo and name lines in the block (px): the chevrons are centered on the logo, or on the
+   // name when the group has no logo
+   const [centers, setCenters] = useState({ logo: 0, name: 0 })
 
    // Previous / next transition: point it goes to (progress bar, chevrons, photos window), point shown in the block
    const film = useTourFilmstrip({
@@ -167,7 +173,9 @@ const MapModal = ({
       height: size.height,
       onIndexChange,
    })
+   // `active` is a virtual index (the tour loops): its point is `activePoint`
    const { active, shown } = film
+   const activePoint = wrapIndex(active, points.length)
 
    // Point in the block
    const place = points[shown]
@@ -188,10 +196,14 @@ const MapModal = ({
       (event: LayoutChangeEvent) => blockHeight.set(event.nativeEvent.layout.height),
       [blockHeight],
    )
-   // Chevrons centered on the name line
+   // Centers of the logo and name lines (chevrons)
+   const handleLogoLayout = useCallback((event: LayoutChangeEvent) => {
+      const { y, height } = event.nativeEvent.layout
+      setCenters((old) => ({ ...old, logo: y + height / 2 }))
+   }, [])
    const handleNameLayout = useCallback((event: LayoutChangeEvent) => {
       const { y, height } = event.nativeEvent.layout
-      setChevronTop(y + height / 2 - CHEVRON_SIZE / 2)
+      setCenters((old) => ({ ...old, name: y + height / 2 }))
    }, [])
    // Sheet content size (geometry of the filmstrip)
    const handleContentLayout = useCallback((event: LayoutChangeEvent) => {
@@ -213,16 +225,11 @@ const MapModal = ({
       [],
    )
 
-   // Previous / next chevrons (hidden at the ends of the tour)
+   // Previous / next chevrons (always shown: the tour loops), centered on the logo (or the name)
+   const chevronTop = (logo ? centers.logo : centers.name) - CHEVRON_SIZE / 2
    const chevrons = [
-      { side: "left-0", icon: "chevron-left", label: "Previous artwork", to: active - 1, enabled: active > 0 },
-      {
-         side: "right-0",
-         icon: "chevron-right",
-         label: "Next artwork",
-         to: active + 1,
-         enabled: active < points.length - 1,
-      },
+      { side: "left-0", icon: "chevron-left", label: "Previous artwork", to: active - 1 },
+      { side: "right-0", icon: "chevron-right", label: "Next artwork", to: active + 1 },
    ] as const
 
    // Sheet with dynamic sizing off and pan-down-to-close; no handle component (a custom indicator line is drawn).
@@ -266,10 +273,12 @@ const MapModal = ({
                         rank={0}
                         outT={film.outT}
                         inT={film.inT}
+                        className="mb-4"
+                        onLayout={handleLogoLayout}
                      >
                         <Image
                            source={logo}
-                           className="w-28 h-28 mx-auto mb-4"
+                           className="w-28 h-28 mx-auto"
                            accessible={false}
                         />
                      </CascadeLine>
@@ -329,18 +338,17 @@ const MapModal = ({
                      </CascadeLine>
                   )}
 
-                  {/* Previous / next (white chevrons on the name line), position in the tour at the bottom */}
+                  {/* Previous / next (white chevrons beside the logo), position in the tour at the bottom */}
                   {points.length > 1 && (
                      <>
-                        {chevrons.map(({ side, icon, label, to, enabled }) => (
+                        {chevrons.map(({ side, icon, label, to }) => (
                            <Pressable
                               key={side}
                               onPress={() => film.goTo(to)}
-                              disabled={!enabled}
                               accessibilityRole="button"
                               accessibilityLabel={label}
                               hitSlop={8}
-                              className={`absolute ${side} w-11 h-11 items-center justify-center active:opacity-50 ${enabled ? "" : "opacity-0"}`}
+                              className={`absolute ${side} w-11 h-11 items-center justify-center active:opacity-50`}
                               style={{ top: chevronTop }}
                            >
                               <MaterialIcons
@@ -352,7 +360,7 @@ const MapModal = ({
                         ))}
                         <TourProgress
                            count={points.length}
-                           active={active}
+                           active={activePoint}
                         />
                      </>
                   )}

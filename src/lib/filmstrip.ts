@@ -82,18 +82,19 @@ const strideAt = (geometry: StripGeometry, shrink: number) => {
 }
 
 // Finger moving (worklet): shrink progress (0 -> 1) and centered index for a horizontal translation from the item
-// `from` (`last` = last index); nothing before the first / after the last item: the strip resists
-export const dragStrip = (geometry: StripGeometry, translationX: number, from: number, last: number) => {
+// `from` (`last` = last index); nothing before the first / after the last item: the strip resists, unless it `loop`s
+export const dragStrip = (geometry: StripGeometry, translationX: number, from: number, last: number, loop = false) => {
    "worklet"
    let distance = translationX
-   if ((from <= 0 && distance > 0) || (from >= last && distance < 0)) distance *= END_RESISTANCE
+   if (!loop && ((from <= 0 && distance > 0) || (from >= last && distance < 0))) distance *= END_RESISTANCE
    const x = Math.min(1, Math.abs(distance) / SHRINK_DISTANCE)
    const shrink = 1 - (1 - x) * (1 - x)
    return { shrink, f: from - distance / strideAt(geometry, shrink) }
 }
 
 // Finger released (worklet): target index (nearest item after projecting the velocity, one item at most per swipe,
-// `from` itself = back) and initial strip velocity v0 (index units / s); `shrink` = current shrink progress
+// `from` itself = back) and initial strip velocity v0 (index units / s); `shrink` = current shrink progress; with
+// `loop`, the indexes are not bounded (the caller wraps them)
 export const releaseStrip = (
    geometry: StripGeometry,
    translationX: number,
@@ -101,11 +102,14 @@ export const releaseStrip = (
    from: number,
    last: number,
    shrink: number,
+   loop = false,
 ) => {
    "worklet"
-   const towardEnd = (from <= 0 && translationX > 0) || (from >= last && translationX < 0)
+   const towardEnd = !loop && ((from <= 0 && translationX > 0) || (from >= last && translationX < 0))
    const projected = from - (translationX + velocityX * FLING_PROJECTION) / geometry.stride
-   const to = towardEnd ? from : clamp(Math.round(projected), Math.max(0, from - 1), Math.min(last, from + 1))
+   const min = loop ? from - 1 : Math.max(0, from - 1)
+   const max = loop ? from + 1 : Math.min(last, from + 1)
+   const to = towardEnd ? from : clamp(Math.round(projected), min, max)
    const v0 = clamp(-velocityX / strideAt(geometry, shrink), -MAX_VELOCITY, MAX_VELOCITY)
    return { to, v0 }
 }
