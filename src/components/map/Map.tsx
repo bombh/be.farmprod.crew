@@ -196,6 +196,9 @@ const Map = forwardRef<MapHandle, MapProps>(
                userInterfaceStyle={theme.isDark ? "dark" : "light"}
                showsUserLocation={hasLocationPermission}
                showsMyLocationButton={false}
+               // Android: Google Maps centers the camera on a pressed pin by itself, which fought focusPoint (the
+               // point ended anywhere); the camera is moved by focusPoint only
+               moveOnMarkerPress={false}
             >
                {showMarkers && (
                   <Markers
