@@ -33,12 +33,12 @@ All routes live in `src/app/`. The root `index.tsx` redirects to `/works`. A `(d
 
 ### Data Fetching
 
-Two custom hooks in `src/hooks/`:
+Custom hooks in `src/hooks/`, built on **TanStack Query** + **axios** (shared client, disk persistence and `toLegacyResult` in `lib/queryClient.ts`):
 
-- **`useAPI`** — fetches from Ghost CMS (`/ghost/api/content/`). Takes HTTP method, endpoint, and optional query params. Ghost posts = works, authors = artists, pages = static content.
-- **`useFetch`** — generic fetch for external JSON (tour map data from `map.farmprod.be`).
+- **`useAPI`** — fetches from Ghost CMS (`/ghost/api/content/`). Takes HTTP method, endpoint, and optional query params. Ghost posts = works, authors = artists, pages = static content. The same file also exports `useInfiniteAPI` (paginated Works list) and `prefetchAPI`.
+- **`useFetch`** — generic fetch for external JSON (tour map data from `map.farmprod.be`), cached on disk so a visited tour works offline.
 
-Both use **axios**, refetch when their inputs change, abort in-flight requests on unmount (AbortController), and return `{ data, isLoading, error, isError, refetch }`.
+Both refetch when their inputs change, abort cancelled requests (AbortSignal) and return `{ data, isLoading, error, isError, refetch }`.
 
 API credentials are in `.env` as `EXPO_PUBLIC_API_BASE_URL` and `EXPO_PUBLIC_API_KEY`.
 
@@ -59,6 +59,7 @@ Custom font: `PermanentMarker-Regular`.
 - **@shopify/flash-list** — performant list rendering (used instead of FlatList)
 - **expo-image** — optimized images with placeholders and size transforms (`/size/w300/`, `/size/w600/`)
 - **react-native-reanimated** — all animations (entry animations of list items via `MotionView`, elastic easing)
+- **@tanstack/react-query** — data cache (see Data Fetching)
 - **react-native-maps** — interactive tour maps with custom markers
 - **@gorhom/bottom-sheet** — modal sheets on map detail views
 - **react-native-gesture-image-viewer** — zoomable image galleries (swipe, pinch / double-tap zoom, swipe down to close)
@@ -67,13 +68,16 @@ Custom font: `PermanentMarker-Regular`.
 
 ### Component Organization
 
-- `src/components/app/` — shared UI (Loading, LoadingGate, MotionView, RenderHtml, ScreenTitle)
-- `src/components/map/` — Map, MapMarker, MapModal, TourFilmstrip (photos of the sheet), TourProgress (tour progress bar), ActiveMarker (bouncing highlight of the point shown in the sheet)
+- `src/components/app/` — shared UI (Chip, GlassButton, Loading, LoadingGate, MotionView, Parallax, RenderHtml, ScreenTitle, TagChips, TitleStrip, ZoomImage)
+- `src/components/map/` — Map, MapMarker, MapModal, TourFilmstrip (photos of the sheet), TourProgress (tour progress bar), ActiveMarker (bouncing highlight of the point shown in the sheet), TourRadar (loading overlay)
 - `src/components/` — feature cards (WorkCard, ArtistCard, TourCard), WorkFilmstrip (previous / next transition)
-- `src/layouts/` — navigation layouts (AppDrawer, HeaderDrawer, HeaderBack)
-- `src/screens/` — reusable screen components (Gallery)
-- `src/utils/html.ts` — HTML parsing/cleaning for Ghost CMS content (extracts images, strips unwanted tags)
-- `src/constants/animations.ts` — shared entry animation configs (`from` / `animate` / `transition`, played by `MotionView`)
+- `src/layouts/` — navigation layouts (AppDrawer, HeaderDrawer, HeaderBack, StackNoHeader)
+- `src/screens/` — reusable screen components (Gallery, WorkDetail)
+- `src/hooks/` — besides the data hooks: useWorkFilmstrip / useTourFilmstrip (previous / next), useZoomTransition and useChipFlight (Works list <-> detail), useTourIntro (tour fly-over), useTransitionEnd, useUserLocation, useThemeColors, useMenuReset, useParallaxScroll
+- `src/lib/` — non-React modules: filmstrip (shared filmstrip core), worksNav (Works list <-> detail link), chipFlight, queryClient, theme (light / dark preference), ignoredWarnings
+- `src/utils/` — `html.ts` (HTML parsing/cleaning for Ghost CMS content: extracts images, strips unwanted tags), `works.ts` (Ghost posts helpers), `geo.ts` (distances), `share.ts`
+- `src/constants/` — `animations.ts` (shared entry animation configs: `from` / `animate` / `transition`, played by `MotionView`), `features.ts` (feature flags)
+- `src/data/` — Google Maps styles (`mapStyle.json`, `mapStyleDark.json`)
 - `src/types/` — shared types (`ghost.ts` for Ghost CMS data, `map.ts` for tour map data) and global declarations (`react-query.d.ts`, `jest.d.ts`)
 
 ### Patterns
@@ -81,7 +85,7 @@ Custom font: `PermanentMarker-Regular`.
 - No global state management — local state + props + navigation params
 - `useTransitionEnd` hook delays heavy renders (maps) until screen transitions complete
 - Work detail previous / next ("filmstrip", `hooks/useWorkFilmstrip.tsx`): the Works list publishes its shown works (filter applied) through `lib/worksNav.ts`; the detail keeps the shown work as local state (no route change) and, on back, the list scrolls to that work's card so the reverse zoom lands on it
-- Tour point sheet previous / next ("Pellicule cascade", `hooks/useTourFilmstrip.tsx`): same filmstrip motion for the photo, the black text block slides down out of the sheet and back up with its lines cascading in; the map camera follows through `MapHandle.focusPoint`. Both filmstrips share their sizes, timings and swipe maths in `lib/filmstrip.ts`
+- Tour point sheet previous / next ("Pellicule cascade", `hooks/useTourFilmstrip.tsx`): same filmstrip motion for the photo, the black text block slides down out of the sheet and back up with its lines cascading in; the tour loops (after the last point comes the first; chevrons always shown, swipe loops too; the strip position is an unbounded virtual index wrapped with `wrapIndex`), the chevrons are centered on the group logo (or on the name line), and the map camera follows through `MapHandle.focusPoint`. Both filmstrips share their sizes, timings and swipe maths in `lib/filmstrip.ts` (`loop` mode of `dragStrip` / `releaseStrip`, tours only; Works do not loop)
 - Console statements are stripped in production via `babel-plugin-transform-remove-console`
 - Portrait-only orientation
 - Custom deep link scheme: `farmprod://`

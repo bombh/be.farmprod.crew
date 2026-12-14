@@ -108,7 +108,7 @@ interface MapProps {
  * onMapReady: map started rendering (intro start)
  * showMarkers: false hides the markers (during the intro flight)
  * activeIndex: point highlighted (shown in the sheet)
- * ref: exposes animateToRegion (camera flight)
+ * ref: exposes animateToRegion (camera flight) and focusPoint (the camera follows the point of the sheet)
  */
 // See the comment above
 const Map = forwardRef<MapHandle, MapProps>(

@@ -165,7 +165,8 @@ const MapModal = ({
    // name when the group has no logo
    const [centers, setCenters] = useState({ logo: 0, name: 0 })
 
-   // Previous / next transition: point it goes to (progress bar, chevrons, photos window), point shown in the block
+   // Previous / next transition: virtual index it goes to (progress bar, chevrons, photos window), point shown in the
+   // block
    const film = useTourFilmstrip({
       index,
       count: points.length,

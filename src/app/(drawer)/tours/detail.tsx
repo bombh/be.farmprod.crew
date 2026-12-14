@@ -14,9 +14,10 @@
  * 4. `useUserLocation` asks the location permission: the map shows the user and a "locate me" button, and the modal
  *    shows the distance to the point.
  * 5. Pressing a marker (`handleMarkerPress`) opens the MapModal bottom sheet on that point (its index in the tour);
- *    closing it clears `activeIndex`. The sheet goes to the previous / next point of the tour (`handlePointChange`):
- *    the map camera pans (same zoom) so the point lands in the middle of the map band left visible above the sheet;
- *    the pressed point is centered there too. The shown point (`activeIndex`) is highlighted on the map (ActiveMarker).
+ *    closing it clears `activeIndex`. The sheet goes to the previous / next point of the tour, which loops
+ *    (`handlePointChange`): the map camera pans (same zoom) so the point lands in the middle of the map band left
+ *    visible above the sheet; the pressed point is centered there too. The shown point (`activeIndex`) is
+ *    highlighted on the map (ActiveMarker).
  * On a download error a <Loading> with a Try again button replaces the map. The back bar (no logo) is HeaderBack.
  */
 

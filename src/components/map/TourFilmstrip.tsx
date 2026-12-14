@@ -36,7 +36,7 @@ const artworkUri = (image: string) => `https://map.farmprod.be/street-art-map-ol
 
 // Shared values of the hook
 interface FilmValues {
-   // Centered point (fractional tour index)
+   // Centered point (fractional virtual index, see header)
    f: SharedValue<number>
    // 0 = full photo, 1 = filmstrip
    p: SharedValue<number>
