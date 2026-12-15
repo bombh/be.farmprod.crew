@@ -75,7 +75,7 @@ Custom font: `PermanentMarker-Regular`.
 - `src/screens/` — reusable screen components (Gallery, WorkDetail)
 - `src/hooks/` — besides the data hooks: useWorkFilmstrip / useTourFilmstrip (previous / next), useZoomTransition and useChipFlight (Works list <-> detail), useTourIntro (tour fly-over), useTransitionEnd, useUserLocation, useThemeColors, useMenuReset, useParallaxScroll
 - `src/lib/` — non-React modules: filmstrip (shared filmstrip core), worksNav (Works list <-> detail link), chipFlight, queryClient, theme (light / dark preference), ignoredWarnings
-- `src/utils/` — `html.ts` (HTML parsing/cleaning for Ghost CMS content: extracts images, strips unwanted tags), `works.ts` (Ghost posts helpers), `geo.ts` (distances), `share.ts`
+- `src/utils/` — `html.ts` (HTML parsing/cleaning for Ghost CMS content: extracts images, strips unwanted tags), `works.ts` (Ghost posts helpers), `geo.ts` (distances), `share.ts`, `links.ts` (Facebook / Instagram links: native app if installed, else web)
 - `src/constants/` — `animations.ts` (shared entry animation configs: `from` / `animate` / `transition`, played by `MotionView`), `features.ts` (feature flags)
 - `src/data/` — Google Maps styles (`mapStyle.json`, `mapStyleDark.json`)
 - `src/types/` — shared types (`ghost.ts` for Ghost CMS data, `map.ts` for tour map data) and global declarations (`react-query.d.ts`, `jest.d.ts`)

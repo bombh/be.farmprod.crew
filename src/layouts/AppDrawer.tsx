@@ -8,7 +8,7 @@
  * Contents:
  * - AppDrawerContent: the custom drawer body: the FARMPROD logo, the list of menu items (DrawerItemList), two
  *   round social buttons (Facebook, Instagram: open the native app when installed, else the website, see
- *   `openWebOrApp`) and the ThemeSwitch.
+ *   `openAppOrWeb` in utils/links.ts) and the ThemeSwitch.
  * - ThemeSwitch: a Light / Dark segmented control (radio group). The selected value is the current NativeWind color
  *   scheme (so it is preselected with the OS theme until the user picks one); pressing calls setThemePreference
  *   (lib/theme.ts), which applies and persists the choice.
@@ -35,8 +35,8 @@ import { cssInterop, useColorScheme } from "nativewind"
 import { View, Text, Image, Pressable, Platform } from "react-native" // Drawer layout elements, Android inset
 import { useSafeAreaInsets } from "react-native-safe-area-context" // Android navigation bar height
 import { useSegments } from "expo-router" // Current route segments, to know if a list or a detail screen is shown
-import * as Linking from "expo-linking" // canOpenURL / openURL for the social links
 import { setThemePreference } from "@/src/lib/theme" // Applies and persists the chosen theme
+import { openAppOrWeb, SOCIAL_LINKS } from "@/src/utils/links" // Social links: native app if installed, else web
 
 // Maps `className` to the icon `style`
 cssInterop(FontAwesome6, {
@@ -47,19 +47,6 @@ cssInterop(FontAwesome6, {
 
 // Logo at the top of the drawer
 const logo = require("@/assets/images/logo_drawer.png")
-
-// webUrl: website fallback; appUrl: deep link of the native app
-// Open web or app
-const openWebOrApp = async (webUrl: string, appUrl: string) => {
-   try {
-      const supported = await Linking.canOpenURL(appUrl)
-      if (supported) {
-         await Linking.openURL(appUrl)
-      } else {
-         await Linking.openURL(webUrl)
-      }
-   } catch {}
-}
 
 // Theme setting: Light / Dark (persisted, see src/lib/theme.ts)
 // Preselected with the OS theme until the user picks one
@@ -135,7 +122,7 @@ const AppDrawerContent = (props: DrawerContentComponentProps) => {
          <View className="mb-4 flex-row gap-12 justify-center">
             <Pressable
                onPress={() => {
-                  openWebOrApp("https://www.facebook.com/FarmProd/", "fb://profile/166003850137702")
+                  openAppOrWeb(SOCIAL_LINKS.facebook)
                }}
                accessibilityRole="link"
                accessibilityLabel="FARMPROD on Facebook"
@@ -151,7 +138,7 @@ const AppDrawerContent = (props: DrawerContentComponentProps) => {
 
             <Pressable
                onPress={() => {
-                  openWebOrApp("https://www.instagram.com/farmprod/", "instagram://user?username=farmprod")
+                  openAppOrWeb(SOCIAL_LINKS.instagram)
                }}
                accessibilityRole="link"
                accessibilityLabel="FARMPROD on Instagram"

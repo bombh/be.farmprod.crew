@@ -24,6 +24,7 @@ import MaterialIcons from "@react-native-vector-icons/material-icons" // Icons o
 import { useRouter } from "expo-router" // Navigation to the gallery route
 import { useRef } from "react" // Ref of the scroll view
 import useMenuReset from "@/src/hooks/useMenuReset" // Scroll to top when the menu item is pressed
+import { openAppOrWeb, SOCIAL_LINKS } from "@/src/utils/links" // Expo photos: Facebook app if installed, else web
 // Parallax scroll view, header image, scroll-revealed blocks
 import { ParallaxHeader, ParallaxScrollView, Reveal } from "@/src/components/app/Parallax"
 
@@ -254,7 +255,7 @@ export default function Screen() {
                   <Pressable
                      className="flex bg-black dark:bg-white w-14 h-14 rounded-full active:bg-red-500 dark:active:bg-red-500 items-center justify-center"
                      onPress={() => {
-                        Linking.openURL("https://www.facebook.com/media/set/?set=a.903700701758943&type=3")
+                        openAppOrWeb(SOCIAL_LINKS.expoAlbum)
                      }}
                      accessibilityRole="link"
                      accessibilityLabel="See the expo photos on Facebook"
