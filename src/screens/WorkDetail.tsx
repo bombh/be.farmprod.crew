@@ -35,12 +35,13 @@ import { Image } from "expo-image" // Header image; prefetch of the neighbor wor
 import { useLocalSearchParams, useNavigation } from "expo-router" // Route params; goBack
 import { GestureDetector } from "react-native-gesture-handler" // iOS swipe-back (screen), previous / next swipe (header)
 // Animated wrappers driven by the zoom / flight / filmstrip styles; scroll view ref; show / hide animations
-import Animated, { FadeIn, FadeOut, useAnimatedRef } from "react-native-reanimated"
+import Animated, { Easing, FadeIn, FadeOut, useAnimatedRef } from "react-native-reanimated"
 // Memoized callbacks and lists, shown work, list subscription, prefetch effects
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import MaterialIcons from "@react-native-vector-icons/material-icons" // Previous / next chevrons
 
 import useAPI, { prefetchAPI } from "@/src/hooks/useAPI" // Loads the work content; prefetches the neighbors
+import { onlineManager } from "@tanstack/react-query" // Back online: new attempt of a failed header image
 import HeaderBack, { BackBar } from "@/src/layouts/HeaderBack" // Native header (no zoom) / in-screen bar (zoom)
 import RenderHtml from "@/src/components/app/RenderHtml" // Renders the Ghost content
 import Loading from "@/src/components/app/Loading" // Loading / error placeholder
@@ -73,6 +74,8 @@ const HEADER_HEIGHT = 336
 const CHIPS_GAP = 14
 // Previous / next chevrons, white, in the side space of the title strip (px)
 const NAV_CHEVRON_SIZE = 32
+// Fade-in of a chevron when it appears (screen opened, or moving off the first / last work)
+const CHEVRON_FADE_IN = FadeIn.duration(220).easing(Easing.out(Easing.quad))
 // Works kept around the shown one in the filmstrip (each side)
 const FILM_NEIGHBORS = 2
 // The next list page is loaded when the shown work is this close to the last loaded one
@@ -224,9 +227,10 @@ const WorkDetail = ({
          .slice(from, index + FILM_NEIGHBORS + 1)
          .map((post, offset) => ({ index: from + offset, work: toWorkView(post) }))
    }, [works, index])
-   // Neighbors exist
-   const hasPrevious = index > 0
-   const hasNext = index >= 0 && index < works.length - 1
+   // Neighbors exist. Chevrons wait for the real header: mounted while the zoom overlay hides it, they faded in unseen
+   // and then popped in with the header
+   const hasPrevious = zoom.isHeaderShown && index > 0
+   const hasNext = zoom.isHeaderShown && index >= 0 && index < works.length - 1
 
    // Chip flight: a pressed chip flies to the subtitle of the Works list filtered on it, then the page closes
    // Closes the screen (after the chip flight)
@@ -267,6 +271,25 @@ const WorkDetail = ({
    const { data, isLoading, isError, refetch } = useAPI<GhostPostsResponse>(...workDetailRequest(id))
    // The loaded work
    const post = data?.posts?.[0]
+
+   // expo-image does not retry a failed image (e.g. opened offline): the header image is mounted again (new key) once
+   // the content loads again (Try again) or the connection comes back
+   // Attempt number of the header image (its key)
+   const [headerAttempt, setHeaderAttempt] = useState(0)
+   // The header image failed to load
+   const isHeaderFailed = useRef(false)
+   // New attempt, only after a failure
+   const retryHeader = useCallback(() => {
+      if (!isHeaderFailed.current) return
+      isHeaderFailed.current = false
+      setHeaderAttempt((attempt) => attempt + 1)
+   }, [])
+   // Content loaded
+   useEffect(() => {
+      if (post) retryHeader()
+   }, [post, retryHeader])
+   // Back online
+   useEffect(() => onlineManager.subscribe((isOnline) => isOnline && retryHeader()), [retryHeader])
    // Share handler, only when the post has a public url
    const onShare = post?.url ? () => shareLink(title, post.url!, "Share this work") : undefined
 
@@ -320,6 +343,7 @@ const WorkDetail = ({
                               style={zoom.headerStyle}
                            >
                               <Image
+                                 key={headerAttempt}
                                  source={imgHeader ? { uri: imgHeader } : placeholder}
                                  className="w-full"
                                  style={{ height: HEADER_HEIGHT }}
@@ -330,6 +354,9 @@ const WorkDetail = ({
                                  transition={shown ? 0 : 500}
                                  cachePolicy="memory-disk"
                                  onDisplay={film.markHeaderDisplayed}
+                                 onError={() => {
+                                    isHeaderFailed.current = true
+                                 }}
                                  recyclingKey={id}
                                  accessible={false}
                               />
@@ -340,7 +367,7 @@ const WorkDetail = ({
                               />
                               {hasPrevious && (
                                  <Animated.View
-                                    entering={FadeIn}
+                                    entering={CHEVRON_FADE_IN}
                                     exiting={FadeOut}
                                     className="absolute bottom-0 left-0"
                                     style={{ width: HEADER_STRIP_SIDE, height: TITLE_STRIP_HEIGHT }}
@@ -362,7 +389,7 @@ const WorkDetail = ({
                               )}
                               {hasNext && (
                                  <Animated.View
-                                    entering={FadeIn}
+                                    entering={CHEVRON_FADE_IN}
                                     exiting={FadeOut}
                                     className="absolute bottom-0 right-0"
                                     style={{ width: HEADER_STRIP_SIDE, height: TITLE_STRIP_HEIGHT }}

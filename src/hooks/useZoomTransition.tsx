@@ -37,7 +37,7 @@
  * - params: the route params of the detail screen; headerHeight: target height of the header image;
  *   chipsTop: top of the detail chips row (the chips overlay goes from the card chips to there);
  *   options.prepareClose: see goBack above
- * Returns the flags (active, enabled, chipsEnabled, isContentReady), refs (rootRef, headerRef, chipsRef), handlers
+ * Returns the flags (active, enabled, chipsEnabled, isContentReady, isHeaderShown), refs (rootRef, headerRef, chipsRef), handlers
  * (goBack, onRootLayout, swipeGesture), `progress` (0 card -> 1 header) and the animated styles, which are undefined
  * when the matching part is disabled so they can be spread safely.
  */
@@ -281,6 +281,8 @@ const useZoomTransition = (
    const isOpened = useRef(false)
    // The heavy detail content is rendered once the image is in place, not during the zoom animation
    const [isContentReady, setIsContentReady] = useState(!active)
+   // The real header is shown (it stays hidden while the overlay flies): its own animations (chevrons) start then
+   const [isHeaderShown, setIsHeaderShown] = useState(!enabled)
    // A close is running: ignore further goBack / layout
    const isClosing = useRef(false)
 
@@ -351,6 +353,7 @@ const useZoomTransition = (
    // Called from the UI thread at the end of the opening
    const markOpened = useCallback(() => {
       isOpened.current = true
+      setIsHeaderShown(true)
       // The detail background is opaque now: the card can be shown again behind it, the list hidden (Android)
       showSource()
       hideList()
@@ -679,6 +682,7 @@ const useZoomTransition = (
    return {
       active,
       isContentReady,
+      isHeaderShown,
       enabled,
       goBack,
       revealList,
