@@ -9,7 +9,7 @@
  *   JSON style on Android / Google Maps (src/data/mapStyle.json, mapStyleDark.json; Apple Maps on iOS follows the
  *   appearance through `userInterfaceStyle`), the user position dot when the location permission is granted;
  * - one MapMarker per tour point (memoized `Markers`), hidden while `showMarkers` is false (intro flight);
- * - on the point shown in the sheet (`activeIndex`), the ActiveMarker highlight (bigger pin, bounce, pulsing ring)
+ * - on the point shown in the sheet (`activeIndex`), the ActiveMarker highlight (bigger pin, bounce)
  *   instead of its pin, mounted again for each point so the pop plays on each change, near the end of the camera pan;
  * - a round "locate me" button (bottom right, only with the location permission, disabled until a position is known)
  *   that animates the camera to the user (CAMERA_MS, USER_DELTA zoom).
