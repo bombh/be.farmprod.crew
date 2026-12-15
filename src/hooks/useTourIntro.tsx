@@ -2,8 +2,8 @@
  * useTourIntro.tsx
  *
  * "Survol" (fly-over) intro of a tour map, used by app/(drawer)/tours/detail.tsx around components/map/Map.tsx
- * (TourRadar is the overlay shown during the loading phase).
- * - while the data and the map load, a radar overlay covers the screen (overlayStyle)
+ * (the overlay shown during the loading phase is <Loading>, components/app/Loading.tsx).
+ * - while the data and the map load, the loading overlay covers the screen (overlayStyle)
  * - under the overlay, the map shows each zoom level of the flight in turn (tour -> overview) to load its tiles
  * - the overlay fades out and the camera flies from the overview to the tour (animateToRegion, native)
  * - the markers appear when the camera arrives
@@ -138,7 +138,7 @@ const useTourIntro = (data: TourPlaces | null, mapRef: RefObject<MapHandle | nul
       return () => clearTimeout(timeout)
    }, [phase, fadeOverlay, mapRef, target])
 
-   // Animated opacity of the radar overlay
+   // Animated opacity of the loading overlay
    const overlayStyle = useAnimatedStyle(() => ({ opacity: overlay.get() }))
 
    return {

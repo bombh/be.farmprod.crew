@@ -69,7 +69,7 @@ Custom font: `PermanentMarker-Regular`.
 ### Component Organization
 
 - `src/components/app/` — shared UI (Chip, GlassButton, Loading, LoadingGate, MotionView, Parallax, RenderHtml, ScreenTitle, TagChips, TitleStrip, ZoomImage)
-- `src/components/map/` — Map, MapMarker, MapModal, TourFilmstrip (photos of the sheet), TourProgress (tour progress bar), ActiveMarker (bouncing highlight of the point shown in the sheet), TourRadar (loading overlay)
+- `src/components/map/` — Map, MapMarker, MapModal, TourFilmstrip (photos of the sheet), TourProgress (tour progress bar), ActiveMarker (bouncing highlight of the point shown in the sheet); the tour map loading overlay is `Loading` (`components/app/Loading.tsx`), like every data screen
 - `src/components/` — feature cards (WorkCard, ArtistCard, TourCard), WorkFilmstrip (previous / next transition)
 - `src/layouts/` — navigation layouts (AppDrawer, HeaderDrawer, HeaderBack, StackNoHeader)
 - `src/screens/` — reusable screen components (Gallery, WorkDetail)

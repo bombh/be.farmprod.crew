@@ -2,13 +2,13 @@
  * detail.tsx (src/app/(drawer)/tours, route "/tours/detail")
  *
  * Tour detail screen: the interactive map of one tour. Pushed by components/TourCard.tsx with the route params `id`
- * (tour JSON name) and `title` (shown on the radar).
+ * (tour JSON name).
  *
  * How it works:
  * 1. `useFetch("app/data/places.<id>.json")` downloads the tour (camera param + points), cached on disk.
  * 2. `useTransitionEnd` waits for the push animation to finish; `isMapShown` = transition over, data loaded, points ok.
- *    The heavy native MapView is only created then, while the TourRadar overlay (pulsing rings + title) covers
- *    the wait.
+ *    The heavy native MapView is only created then, while an overlay with <Loading> (logo + spinner) covers the
+ *    wait.
  * 3. `useTourIntro` plays the fly-over (preloads zoom levels under the overlay, fades the overlay, flies the camera to
  *    the tour, then shows the markers); its values are passed to <Map>.
  * 4. `useUserLocation` asks the location permission: the map shows the user and a "locate me" button, and the modal
@@ -23,19 +23,19 @@
 
 import { View, useWindowDimensions } from "react-native" // Containers, screen height (visible map band)
 import { useSafeAreaInsets } from "react-native-safe-area-context" // Top inset (header height)
-import { useLocalSearchParams } from "expo-router" // Route params (id, title)
+import { useLocalSearchParams } from "expo-router" // Route param (id)
 import { useCallback, useMemo, useRef, useState } from "react" // Stable handlers, points, map ref, local state
 
 import HeaderBack from "@/src/layouts/HeaderBack" // Back bar
 import useFetch from "@/src/hooks/useFetch" // Downloads the tour JSON
-import Loading from "@/src/components/app/Loading" // Error / Try again placeholder
+import Loading from "@/src/components/app/Loading" // Loading overlay, error / Try again placeholder
 import useTransitionEnd from "@/src/hooks/useTransitionEnd" // Waits for the push animation before creating the map
 import useUserLocation from "@/src/hooks/useUserLocation" // Foreground location permission and position
 import useTourIntro from "@/src/hooks/useTourIntro" // Fly-over intro state machine
 import Map from "@/src/components/map/Map" // Interactive map
 import type { MapHandle } from "@/src/components/map/Map" // Imperative handle of the map
 import MapModal, { SHEET_RATIO } from "@/src/components/map/MapModal" // Sheet with the details of a point, its height
-import TourRadar from "@/src/components/map/TourRadar" // Loading overlay
+import Animated from "react-native-reanimated" // Loading overlay faded out by the intro
 import type { TourPoint } from "@/src/types/map" // Tour point
 
 // Height of the back bar below the safe area (px, HeaderBack h-14)
@@ -59,15 +59,15 @@ export default function Screen() {
 
    // Hooks
    // Route params
-   const params = useLocalSearchParams<{ id: string; title?: string }>()
-   // Tour name and title from the route
-   const { id, title } = params
+   const params = useLocalSearchParams<{ id: string }>()
+   // Tour name from the route
+   const { id } = params
    // Tour JSON (typed TourPlaces)
    const { data, isLoading, isError, refetch } = useFetch(`app/data/places.${id}.json`)
    // Permission state and user position
    const { hasPermission, location } = useUserLocation()
 
-   // The map is created once the screen transition is over (heavy native view), the radar covers the wait
+   // The map is created once the screen transition is over (heavy native view), the loading overlay covers the wait
    // The map can be mounted
    const isMapShown = isTransitionEnd && !isLoading && !isError && Array.isArray(data?.points)
    // "Survol": overview -> camera flight to the tour, the markers appear when it arrives
@@ -97,7 +97,7 @@ export default function Screen() {
    // Modal closed: no point shown
    const handleModalClose = useCallback(() => setActiveIndex(null), [])
 
-   // HeaderBack, then the map + radar (or the error), then the modal outside the container so it covers the screen
+   // HeaderBack, then the map + loading overlay (or the error), then the modal outside the container so it covers the screen
    return (
       <>
          <HeaderBack hideLogo />
@@ -126,10 +126,13 @@ export default function Screen() {
                      />
                   )}
                   {intro.isOverlayVisible && (
-                     <TourRadar
-                        title={title}
+                     <Animated.View
+                        pointerEvents="none"
+                        className="absolute inset-0 bg-white dark:bg-neutral-950"
                         style={intro.overlayStyle}
-                     />
+                     >
+                        <Loading label="Loading Tour" />
+                     </Animated.View>
                   )}
                </>
             )}

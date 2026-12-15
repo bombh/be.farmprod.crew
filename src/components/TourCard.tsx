@@ -3,7 +3,7 @@
  *
  * Card of one tour in the Tours list (app/(drawer)/tours/index.tsx): the tour image (h-44) with its title in the marker
  * font on a translucent black strip at the bottom. Pressing it opens the tour detail (app/(drawer)/tours/detail.tsx)
- * with the tour `id` and `title` as route params (the title is displayed on the loading radar of the map).
+ * with the tour `id` as route param.
  *
  * A tour that is not available yet ("Soon") has no `id` (and usually no image): the card is then disabled and its
  * accessibility label says "coming soon". The first 4 cards slide in from the left (animations.listItem), the next
@@ -47,11 +47,7 @@ export default function TourCard({
 
       router.navigate({
          pathname: `/tours/detail`,
-         params: {
-            id,
-            // Shown on the loading radar of the tour map
-            title,
-         },
+         params: { id },
       })
    }
 
