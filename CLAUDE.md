@@ -68,14 +68,14 @@ Custom font: `PermanentMarker-Regular`.
 
 ### Component Organization
 
-- `src/components/app/` — shared UI (Chip, GlassButton, Loading, LoadingGate, MotionView, Parallax, RenderHtml, ScreenTitle, TagChips, TitleStrip, ZoomImage)
+- `src/components/app/` — shared UI (Chip, GlassButton, Loading, LoadingGate, MotionView, Parallax, RenderHtml, ScreenTitle, TagChips, TitleStrip, VideoCard, ZoomImage)
 - `src/components/map/` — Map, MapMarker, MapModal, TourFilmstrip (photos of the sheet), TourProgress (tour progress bar), ActiveMarker (bouncing highlight of the point shown in the sheet); the tour map loading overlay is `Loading` (`components/app/Loading.tsx`), like every data screen
 - `src/components/` — feature cards (WorkCard, ArtistCard, TourCard), WorkFilmstrip (previous / next transition)
 - `src/layouts/` — navigation layouts (AppDrawer, HeaderDrawer, HeaderBack, StackNoHeader)
 - `src/screens/` — reusable screen components (Gallery, WorkDetail)
 - `src/hooks/` — besides the data hooks: useWorkFilmstrip / useTourFilmstrip (previous / next), useZoomTransition and useChipFlight (Works list <-> detail), useTourIntro (tour fly-over), useTransitionEnd, useUserLocation, useThemeColors, useMenuReset, useParallaxScroll
 - `src/lib/` — non-React modules: filmstrip (shared filmstrip core), worksNav (Works list <-> detail link), chipFlight, queryClient, theme (light / dark preference), ignoredWarnings
-- `src/utils/` — `html.ts` (HTML parsing/cleaning for Ghost CMS content: extracts images, strips unwanted tags), `works.ts` (Ghost posts helpers), `geo.ts` (distances), `share.ts`, `links.ts` (Facebook / Instagram links: native app if installed, else web)
+- `src/utils/` — `html.ts` (HTML parsing/cleaning for Ghost CMS content: extracts images and YouTube / Vimeo embeds, strips unwanted tags; a video is shown as a thumbnail that opens its app or the browser, no in-app player), `works.ts` (Ghost posts helpers), `geo.ts` (distances), `share.ts`, `links.ts` (Facebook / Instagram links: native app if installed, else web)
 - `src/constants/` — `animations.ts` (shared entry animation configs: `from` / `animate` / `transition`, played by `MotionView`), `features.ts` (feature flags)
 - `src/data/` — Google Maps styles (`mapStyle.json`, `mapStyleDark.json`)
 - `src/types/` — shared types (`ghost.ts` for Ghost CMS data, `map.ts` for tour map data) and global declarations (`react-query.d.ts`, `jest.d.ts`)

@@ -12,17 +12,20 @@
  *   "<li>Item</li>"                unordered list items
  *   "<li value=\"2\">Item</li>"    ordered list items (with their position)
  *   "<img src=\"...\">"            images, resized to the w600 Ghost variant
+ *   "<video provider=\"youtube\" id=\"...\" start=\"5\">"   YouTube / Vimeo embeds (Ghost embed cards), see `getVideo`
  *
  * How `cleanHtml` works, step by step:
- * 1. Removes whole blocks that are never displayed (comments, script/style/iframe/svg/figcaption/button, Ghost
- *    bookmark cards).
+ * 1. Removes whole blocks that are never displayed (comments, script/style/svg/figcaption/button, Ghost bookmark
+ *    cards) and the fallback content of iframes (only their opening tag is kept).
  * 2. Walks the source with TOKEN_REGEX (tag or text tokens). Text is appended to the innermost open block
  *    (p, h1-h6, li, blockquote); <br> adds a line break; <img> flushes the open block (to keep reading order) and
- *    outputs an <img>; <ul>/<ol> push/pop a list so <li> know their position; any other tag (strong, em, a, span,
- *    div, figure...) is ignored but its text is kept.
+ *    outputs an <img>; an <iframe> of a YouTube / Vimeo player does the same and outputs a <video> (other iframes are
+ *    dropped); <ul>/<ol> push/pop a list so <li> know their position; any other tag (strong, em, a, span, div,
+ *    figure...) is ignored but its text is kept.
  * 3. `flush` normalizes the text of a block and emits the matching simple tag; empty blocks are dropped.
- * The other exports read that cleaned format back: tag name / content / attribute, and the image helpers used by the
- * galleries (`getImages` returns the large w1600 URIs, see screens/Gallery.tsx and the pictures routes).
+ * The other exports read that cleaned format back: tag name / content / attribute, the image helpers used by the
+ * galleries (`getImages` returns the large w1600 URIs, see screens/Gallery.tsx and the pictures routes) and the video
+ * helpers used by components/app/VideoCard.tsx (`getTagVideo`, `getVideoUrl`, `getVideoThumbnails`).
  *
  * Used by: components/app/RenderHtml.tsx, screens/WorkDetail.tsx, app/(drawer)/about and 20years screens.
  * Unit tested in utils/__tests__/html.test.ts.
@@ -94,10 +97,57 @@ const decodeEntities = (text?: string | null): string => {
 // Each regex is applied with replace(..., "") before tokenizing
 const REMOVED_BLOCKS = [
    /<!--[\s\S]*?-->/g,
-   /<(script|style|iframe|svg|figcaption|button|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi,
+   /<(script|style|svg|figcaption|button|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi,
    // Ghost bookmark cards (link previews with icon / thumbnail)
    /<figure\b[^>]*kg-bookmark-card[^>]*>[\s\S]*?<\/figure>/gi,
 ]
+
+// Iframe with its fallback content: replaced by its opening tag alone (the tokenizer reads its src)
+const IFRAME_REGEX = /(<iframe\b[^>]*>)[\s\S]*?<\/iframe>/gi
+
+// Video embedded with an <iframe> (Ghost embed card)
+export interface Video {
+   provider: "youtube" | "vimeo"
+   // YouTube video id (11 characters) or Vimeo numeric id
+   id: string
+   // Privacy hash of an unlisted Vimeo video (part of its URL), else null
+   hash: string | null
+   // Start time in seconds (YouTube `start` / `t`), else null
+   start: number | null
+}
+
+// YouTube player or page URL: embed/ID, shorts/ID, watch?v=ID (youtube.com, youtube-nocookie.com) or youtu.be/ID
+// Group 1 = video id
+const YOUTUBE_REGEX =
+   /^(?:https?:)?\/\/(?:www\.|m\.)?(?:youtube(?:-nocookie)?\.com\/(?:embed\/|shorts\/|watch\?(?:[^#]*&)?v=)|youtu\.be\/)([\w-]{11})/i
+
+// Vimeo player or page URL: player.vimeo.com/video/ID or vimeo.com/ID[/HASH]. Group 1 = id, 2 = hash
+const VIMEO_REGEX = /^(?:https?:)?\/\/(?:player\.|www\.)?vimeo\.com\/(?:video\/)?(\d+)(?:\/([0-9a-f]+))?/i
+
+// Read a query parameter of a URL (null if none)
+const getQueryParam = (url: string, name: string): string | null => {
+   const match = new RegExp(`[?&]${name}=([^&#]*)`).exec(url)
+   return match ? match[1] : null
+}
+
+// Video of an iframe src (decoded URL): YouTube or Vimeo player, else null
+const getVideo = (src?: string | null): Video | null => {
+   const url = (src ?? "").trim()
+
+   const youtube = YOUTUBE_REGEX.exec(url)
+   if (youtube) {
+      // `start=5` (embed) or `t=5` / `t=5s` (page links): seconds only
+      const start = parseInt(getQueryParam(url, "start") ?? getQueryParam(url, "t") ?? "", 10)
+      return { provider: "youtube", id: youtube[1], hash: null, start: start > 0 ? start : null }
+   }
+
+   const vimeo = VIMEO_REGEX.exec(url)
+   if (vimeo) {
+      return { provider: "vimeo", id: vimeo[1], hash: vimeo[2] ?? getQueryParam(url, "h"), start: null }
+   }
+
+   return null
+}
 
 // Open block (paragraph, heading, list item...) while parsing
 interface Block {
@@ -160,6 +210,7 @@ const cleanHtml = (html: unknown): string[] => {
    REMOVED_BLOCKS.forEach((regex) => {
       source = source.replace(regex, "")
    })
+   source = source.replace(IFRAME_REGEX, "$1")
 
    const output: string[] = []
    const blocks: Block[] = [] // stack of open blocks: { tag, attributes, text, value }
@@ -236,6 +287,19 @@ const cleanHtml = (html: unknown): string[] => {
          const block = currentBlock()
          if (block) flush(block)
          output.push(`<img src="${escapeAttribute(resizeImage(src))}">`)
+         continue
+      }
+
+      if (name === "iframe") {
+         // Only YouTube / Vimeo players are kept (src entities decoded: "&amp;" between query parameters)
+         const video = closing ? null : getVideo(decodeEntities(getAttribute(attributes, "src")))
+         if (!video) continue
+         // Same reading order as images
+         const block = currentBlock()
+         if (block) flush(block)
+         const hashAttribute = video.hash ? ` hash="${video.hash}"` : ""
+         const startAttribute = video.start ? ` start="${video.start}"` : ""
+         output.push(`<video provider="${video.provider}" id="${video.id}"${hashAttribute}${startAttribute}>`)
          continue
       }
 
@@ -339,5 +403,43 @@ const getImages = (html?: string[] | null): string[] => {
    return images
 }
 
+// Video of a cleaned <video> item (null for any other item)
+const getTagVideo = (item?: string | null): Video | null => {
+   if (getTagName(item) !== "video") return null
+   const provider = getTagAttribute(item, "provider")
+   const id = getTagAttribute(item, "id")
+   if ((provider !== "youtube" && provider !== "vimeo") || !id) return null
+   const start = parseInt(getTagAttribute(item, "start") ?? "", 10)
+   return { provider, id, hash: getTagAttribute(item, "hash"), start: start > 0 ? start : null }
+}
+
+// Page URL where the video plays (YouTube watch page, Vimeo page), with its start time and privacy hash
+const getVideoUrl = (video: Video): string => {
+   if (video.provider === "youtube") {
+      return `https://www.youtube.com/watch?v=${video.id}${video.start ? `&t=${video.start}` : ""}`
+   }
+   return `https://vimeo.com/${video.id}${video.hash ? `/${video.hash}` : ""}`
+}
+
+// Thumbnail URLs of a YouTube video, best first: maxresdefault (1280px, not always generated) then hqdefault
+// (480px, always there, with black bands: shown with contentFit "cover"). Vimeo has no static thumbnail URL: []
+const getVideoThumbnails = (video: Video): string[] =>
+   video.provider === "youtube"
+      ? [`https://i.ytimg.com/vi/${video.id}/maxresdefault.jpg`, `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`]
+      : []
+
 // Public API of the module
-export { cleanHtml, decodeEntities, getImages, getImageSrc, getImageURI, getTagAttribute, getTagContent, getTagName }
+export {
+   cleanHtml,
+   decodeEntities,
+   getImages,
+   getImageSrc,
+   getImageURI,
+   getTagAttribute,
+   getTagContent,
+   getTagName,
+   getTagVideo,
+   getVideo,
+   getVideoThumbnails,
+   getVideoUrl,
+}

@@ -4,13 +4,15 @@
  * Jest tests (jest-expo preset) of components/app/RenderHtml.tsx, with react-test-renderer and small query helpers
  * (`screen`, `fireEvent`) defined here instead of @testing-library/react-native.
  * Mocks: `expo-router` (useRouter().navigate is a jest.fn to check the gallery navigation) and `expo-image` (a plain
- * View with testID "expo-image" + a mocked Image.prefetch).
+ * View with testID "expo-image" + a mocked Image.prefetch), `@tanstack/react-query` (useQuery of the Vimeo thumbnail)
+ * and `openAppOrWeb` of utils/links (the video button).
  * Cases covered:
  * - paragraphs, headings, list items (bullet / numbered) and images are rendered from a Ghost HTML fixture;
  * - pressing an image opens the gallery at that image (route params index + images) and prefetches pictures;
  * - no navigation when `gallery` is false;
  * - authors ("Artists") and an accessible email button are rendered;
  * - with `reveal` outside a ParallaxScrollView, bands and the button render at rest;
+ * - YouTube / Vimeo embeds render a thumbnail (YouTube: hqdefault fallback) whose button opens the video;
  * - empty html renders nothing.
  */
 
@@ -110,6 +112,19 @@ jest.mock("expo-image", () => {
    return { Image }
 })
 
+// Vimeo oEmbed request of VideoCard: no QueryClientProvider here, the data is set per test
+const mockUseQuery = jest.fn((): { data?: { thumbnail_url?: string } } => ({ data: undefined }))
+jest.mock("@tanstack/react-query", () => ({
+   useQuery: () => mockUseQuery(),
+}))
+
+// Spy for the video button (opens the YouTube / Vimeo app or the browser)
+const mockOpenAppOrWeb = jest.fn()
+jest.mock("@/src/utils/links", () => ({
+   ...jest.requireActual("@/src/utils/links"),
+   openAppOrWeb: (...args: unknown[]) => mockOpenAppOrWeb(...args),
+}))
+
 // Base URL of the Ghost images in the fixture
 const BASE = "https://www.farmprod.be/content/images"
 
@@ -127,6 +142,7 @@ describe("RenderHtml", () => {
    // Reset the navigation spy between tests
    beforeEach(() => {
       mockNavigate.mockClear()
+      mockOpenAppOrWeb.mockClear()
    })
 
    it("renders paragraphs, headings, list items and images", async () => {
@@ -206,6 +222,53 @@ describe("RenderHtml", () => {
       expect(screen.getByText("Details")).toBeTruthy()
       expect(screen.getByText("Artists")).toBeTruthy()
       expect(screen.getByLabelText("Send an email to hello@example.com")).toBeTruthy()
+   })
+
+   it("renders a YouTube video as a thumbnail that opens the video", async () => {
+      await render(
+         <RenderHtml
+            html={
+               "<p>Before</p>" +
+               '<figure class="kg-card kg-embed-card"><iframe src="https://www.youtube.com/embed/h8JUE_Z4-10?start=5&amp;feature=oembed"></iframe></figure>'
+            }
+            gallery
+         />,
+      )
+
+      const images = screen.getAllByTestId("expo-image")
+      expect(images).toHaveLength(1)
+      expect(images[0].props.source).toEqual({ uri: "https://i.ytimg.com/vi/h8JUE_Z4-10/maxresdefault.jpg" })
+
+      // Missing maxres thumbnail: falls back on hqdefault
+      await act(async () => {
+         ;(images[0].props as { onError: () => void }).onError()
+      })
+      expect(screen.getAllByTestId("expo-image")[0].props.source).toEqual({
+         uri: "https://i.ytimg.com/vi/h8JUE_Z4-10/hqdefault.jpg",
+      })
+
+      await fireEvent.press(screen.getByLabelText("Play the video on YouTube"))
+      expect(mockOpenAppOrWeb).toHaveBeenCalledWith({
+         web: "https://www.youtube.com/watch?v=h8JUE_Z4-10&t=5",
+         app: { ios: "youtube://www.youtube.com/watch?v=h8JUE_Z4-10&t=5" },
+      })
+      // A video is not a gallery picture
+      expect(mockNavigate).not.toHaveBeenCalled()
+   })
+
+   it("renders a Vimeo video with its oEmbed thumbnail", async () => {
+      mockUseQuery.mockReturnValueOnce({ data: { thumbnail_url: "https://i.vimeocdn.com/video/1-d_1280" } })
+
+      await render(
+         <RenderHtml html='<iframe src="https://player.vimeo.com/video/124368043?h=6bb9b2ae11&amp;app_id=122963"></iframe>' />,
+      )
+
+      expect(screen.getAllByTestId("expo-image")[0].props.source).toEqual({
+         uri: "https://i.vimeocdn.com/video/1-d_1280",
+      })
+
+      await fireEvent.press(screen.getByLabelText("Play the video on Vimeo"))
+      expect(mockOpenAppOrWeb).toHaveBeenCalledWith({ web: "https://vimeo.com/124368043/6bb9b2ae11" })
    })
 
    it("renders nothing for empty html", async () => {

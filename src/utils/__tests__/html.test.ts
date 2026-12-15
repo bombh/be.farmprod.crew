@@ -5,8 +5,9 @@
  * Three groups:
  * - "cleanHtml": the Ghost HTML -> array of simple tags conversion: paragraphs, headings (ids kept, h1/h2 -> h2,
  *   h3-h6 -> h3), ordered / unordered lists, <br>, entities, nested inline tags, image cards and galleries (resized to
- *   w600, srcset and captions dropped), removal of iframes / scripts / comments / bookmark cards, and robustness
- *   (invalid input, unclosed tags, text outside blocks).
+ *   w600, srcset and captions dropped), YouTube / Vimeo embed cards turned into <video> items, removal of other
+ *   iframes / scripts / comments / bookmark cards, and robustness (invalid input, unclosed tags, text outside blocks).
+ * - "video helpers": getVideo (iframe src), getTagVideo, getVideoUrl, getVideoThumbnails, videos kept out of getImages.
  * - "image helpers": getImageSrc, getImageURI (w1600 variant), getImages, and an end-to-end Ghost post.
  * - "tag helpers": getTagName, getTagContent, getTagAttribute, decodeEntities on unknown entities.
  * Fixtures are realistic Ghost markup (see `imageCard`). Run with `npm test` or `npx jest --ci`.
@@ -23,6 +24,10 @@ import {
    getTagAttribute,
    getTagContent,
    getTagName,
+   getTagVideo,
+   getVideo,
+   getVideoThumbnails,
+   getVideoUrl,
 } from "@/src/utils/html"
 
 // Base URL of the Ghost content images used in the fixtures
@@ -36,6 +41,12 @@ const imageCard = (path: string, caption = "") =>
    `sizes="(min-width: 720px) 720px">` +
    (caption ? `<figcaption><span style="white-space: pre-wrap;">${caption}</span></figcaption>` : "") +
    `</figure>`
+
+// Ghost YouTube embed card (oEmbed iframe), `query` is what follows /embed/ (id + query string, entities encoded)
+const youtubeCard = (query: string) =>
+   '<figure class="kg-card kg-embed-card"><iframe width="200" height="113" ' +
+   `src="https://www.youtube.com/embed/${query}" frameborder="0" ` +
+   'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen=""></iframe></figure>'
 
 // Ghost HTML -> simple tag strings
 describe("cleanHtml", () => {
@@ -116,10 +127,10 @@ describe("cleanHtml", () => {
       expect(cleanHtml(html)).toEqual(["<p>Item</p>", "<p>Quote</p>", "<p>Plain</p>"])
    })
 
-   it("removes iframes, scripts, comments and bookmark cards", () => {
+   it("removes other iframes, scripts, comments and bookmark cards", () => {
       const html =
          "<!--kg-card-begin: html--><p>Before</p><!--kg-card-end: html-->" +
-         '<figure class="kg-card kg-embed-card"><iframe src="https://www.youtube.com/embed/x" width="200"></iframe></figure>' +
+         '<figure class="kg-card kg-embed-card"><iframe src="https://www.google.com/maps/embed?pb=1" width="200"><p>Fallback</p></iframe></figure>' +
          "<script>alert('x')</script>" +
          '<figure class="kg-card kg-bookmark-card"><a class="kg-bookmark-container" href="https://farmprod.be">' +
          '<div class="kg-bookmark-content"><div class="kg-bookmark-title">FARMPROD</div></div>' +
@@ -163,6 +174,87 @@ describe("cleanHtml", () => {
 
    it("closes unclosed paragraphs", () => {
       expect(cleanHtml("<p>Unclosed")).toEqual(["<p>Unclosed</p>"])
+   })
+
+   it("turns YouTube and Vimeo embed cards into videos, in reading order", () => {
+      const html =
+         "<p>Before</p>" +
+         youtubeCard("yIHzqZrwqmk?feature=oembed") +
+         "<p>Between</p>" +
+         youtubeCard("h8JUE_Z4-10?start=5&amp;feature=oembed") +
+         '<figure class="kg-card kg-embed-card"><iframe src="https://player.vimeo.com/video/124368043?h=6bb9b2ae11&amp;app_id=122963" width="426" height="240" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="G &amp; S"></iframe></figure>' +
+         "<p>After</p>"
+      expect(cleanHtml(html)).toEqual([
+         "<p>Before</p>",
+         '<video provider="youtube" id="yIHzqZrwqmk">',
+         "<p>Between</p>",
+         '<video provider="youtube" id="h8JUE_Z4-10" start="5">',
+         '<video provider="vimeo" id="124368043" hash="6bb9b2ae11">',
+         "<p>After</p>",
+      ])
+   })
+})
+
+// Video embeds: reading an iframe src, the cleaned <video> item and the URLs built from it
+describe("video helpers", () => {
+   it("getVideo recognizes YouTube and Vimeo URLs", () => {
+      const youtube = { provider: "youtube", id: "yIHzqZrwqmk", hash: null, start: null }
+      expect(getVideo("https://www.youtube.com/embed/yIHzqZrwqmk?feature=oembed")).toEqual(youtube)
+      expect(getVideo("https://www.youtube-nocookie.com/embed/yIHzqZrwqmk")).toEqual(youtube)
+      expect(getVideo("https://youtu.be/yIHzqZrwqmk?t=42s")).toEqual({ ...youtube, start: 42 })
+      expect(getVideo("https://www.youtube.com/watch?feature=share&v=yIHzqZrwqmk")).toEqual(youtube)
+      expect(getVideo("//player.vimeo.com/video/124368043")).toEqual({
+         provider: "vimeo",
+         id: "124368043",
+         hash: null,
+         start: null,
+      })
+      expect(getVideo("https://vimeo.com/124368043/6bb9b2ae11")).toEqual({
+         provider: "vimeo",
+         id: "124368043",
+         hash: "6bb9b2ae11",
+         start: null,
+      })
+   })
+
+   it("getVideo returns null for other URLs", () => {
+      expect(getVideo("https://open.spotify.com/embed/track/1")).toBeNull()
+      expect(getVideo("https://www.youtube.com/embed/short")).toBeNull()
+      expect(getVideo(undefined)).toBeNull()
+   })
+
+   it("getTagVideo reads a cleaned video item, null for anything else", () => {
+      expect(getTagVideo('<video provider="youtube" id="h8JUE_Z4-10" start="5">')).toEqual({
+         provider: "youtube",
+         id: "h8JUE_Z4-10",
+         hash: null,
+         start: 5,
+      })
+      expect(getTagVideo('<video provider="dailymotion" id="x">')).toBeNull()
+      expect(getTagVideo("<p>Text</p>")).toBeNull()
+   })
+
+   it("getVideoUrl builds the page URL with start time and hash", () => {
+      expect(getVideoUrl({ provider: "youtube", id: "h8JUE_Z4-10", hash: null, start: 5 })).toBe(
+         "https://www.youtube.com/watch?v=h8JUE_Z4-10&t=5",
+      )
+      expect(getVideoUrl({ provider: "vimeo", id: "124368043", hash: "6bb9b2ae11", start: null })).toBe(
+         "https://vimeo.com/124368043/6bb9b2ae11",
+      )
+   })
+
+   it("getVideoThumbnails gives the YouTube thumbnails best first, none for Vimeo", () => {
+      expect(getVideoThumbnails({ provider: "youtube", id: "yIHzqZrwqmk", hash: null, start: null })).toEqual([
+         "https://i.ytimg.com/vi/yIHzqZrwqmk/maxresdefault.jpg",
+         "https://i.ytimg.com/vi/yIHzqZrwqmk/hqdefault.jpg",
+      ])
+      expect(getVideoThumbnails({ provider: "vimeo", id: "1", hash: null, start: null })).toEqual([])
+   })
+
+   it("getImages leaves the videos out of the gallery", () => {
+      expect(getImages(cleanHtml(imageCard("a.jpg") + youtubeCard("yIHzqZrwqmk")))).toEqual([
+         `${BASE}/size/w1600/a.jpg`,
+      ])
    })
 })
 

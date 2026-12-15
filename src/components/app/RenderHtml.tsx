@@ -13,7 +13,9 @@
  * - "li" -> text line prefixed with its number ("1.") or a bullet;
  * - "img" -> a pressable w600 image with a placeholder (the first 2 load with normal priority, the others low). When
  *   `gallery` is true, a press prefetches the pressed picture and its neighbours (w1600) and navigates to the pictures
- *   route (`picturesPathname`) with `index` and `images` (all large URIs) as params: see screens/Gallery.tsx.
+ *   route (`picturesPathname`) with `index` and `images` (all large URIs) as params: see screens/Gallery.tsx;
+ * - "video" -> a YouTube / Vimeo thumbnail with a play button that opens the video in its app or the browser
+ *   (components/app/VideoCard.tsx).
  * After the content: an "Artists" band + names joined by " / " (when `authors` is given) and a round email button
  * opening the mail app (when `email` is given).
  * Text colors come from NativeWind `dark:` classes; the icon color from useThemeColors.
@@ -35,7 +37,9 @@ import {
    getTagAttribute,
    getTagContent,
    getTagName,
+   getTagVideo,
 } from "@/src/utils/html"
+import VideoCard from "@/src/components/app/VideoCard" // YouTube / Vimeo thumbnail that opens the video
 // Navigation to the pictures gallery route
 import { useRouter } from "expo-router"
 import { Reveal } from "@/src/components/app/Parallax" // Scroll-revealed black band / email button
@@ -198,6 +202,16 @@ export default function RenderHtml({
                         </Pressable>
                      </View>
                   )
+               }
+               case "video": {
+                  const video = getTagVideo(item)
+                  // Keyed by video too: a new video (work filmstrip) gets a fresh card (thumbnail state)
+                  return video ? (
+                     <VideoCard
+                        video={video}
+                        key={`${index}-${video.id}`}
+                     />
+                  ) : null
                }
                default:
                   return null
